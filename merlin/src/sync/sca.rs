@@ -2,8 +2,9 @@
 
 use std::fs;
 use std::os::unix::fs::MetadataExt;
+use std::path::PathBuf;
 
-use super::{DeviceSCAResult, bounded_read, inventory_text};
+use super::{DeviceSCAResult, bounded_read, inventory_text, ssh_signing};
 
 pub(super) fn config_setting(path: &str, key: &str) -> Option<String> {
     let body = bounded_read(path, 256 << 10)?;
@@ -37,8 +38,8 @@ pub(super) fn sca_result(
     }
 }
 
-pub(super) fn collect_sca() -> Vec<DeviceSCAResult> {
-    let mut results = Vec::new();
+pub(super) fn collect_sca(homes: &[PathBuf]) -> Vec<DeviceSCAResult> {
+    let mut results = vec![ssh_signing::assess(homes)];
     let ssh_config = "/etc/ssh/sshd_config";
     match config_setting(ssh_config, "PermitRootLogin").as_deref() {
         Some("no") | Some("prohibit-password") => results.push(sca_result(

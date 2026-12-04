@@ -29,8 +29,11 @@ use super::{
 
 // Probe only fixed executable names and fixed configuration locations. Never
 // execute a CLI or include configuration values in a managed heartbeat.
-pub(super) fn collect_agent_discovery(containers: &[DeviceContainer]) -> RootScan {
-    let mut discovery = collect_agent_discovery_from(&agent_homes(), AGENT_SYSTEM_BINS);
+pub(super) fn collect_agent_discovery(
+    containers: &[DeviceContainer],
+    homes: &[PathBuf],
+) -> RootScan {
+    let mut discovery = collect_agent_discovery_from(homes, AGENT_SYSTEM_BINS);
     let roots = configured_agent_workspace_roots();
     let (project_servers, project_assets) =
         collect_project_agent_discovery(&roots, &mut discovery.coverage);
