@@ -39,6 +39,7 @@ mod processes;
 mod project_discovery;
 mod sca;
 mod services;
+mod ssh_signing;
 mod users;
 use agent_discovery::{
     AGENT_SYSTEM_BINS, MAX_AGENT_CLIS, collect_agent_discovery, collect_agent_discovery_from,
@@ -1529,7 +1530,8 @@ fn collect_inventory() -> DeviceInventory {
     let (users, groups) = collect_users_groups();
     let (cloud_provider, cloud_instance_id, cloud_region) = cloud_metadata();
     let containers = collect_containers();
-    let discovery = collect_agent_discovery(&containers);
+    let homes = agent_homes();
+    let discovery = collect_agent_discovery(&containers, &homes);
     // Processes are matched to the stdio MCP servers configured on the host
     // itself; a container's servers run in their own process tree.
     crate::contacted_hosts::set_mcp_packages(
@@ -1555,7 +1557,7 @@ fn collect_inventory() -> DeviceInventory {
         containers,
         processes: collect_processes(),
         fim: collect_fim(),
-        sca: collect_sca(),
+        sca: collect_sca(&homes),
         vulnerabilities: Vec::new(),
         agent_clis: discovery.clis,
         mcp_servers: discovery.mcp_servers,
