@@ -320,7 +320,7 @@ pub fn manifest() -> Manifest {
     Manifest {
         manifest_version: MANIFEST_VERSION,
         agent: "merlin",
-        agent_version: env!("CARGO_PKG_VERSION"),
+        agent_version: crate::AGENT_VERSION,
         platform: "linux",
         collectors: COLLECTORS.to_vec(),
         inventory_fields: INVENTORY_FIELDS.to_vec(),

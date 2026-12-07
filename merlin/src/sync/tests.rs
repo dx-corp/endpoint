@@ -77,7 +77,7 @@ fn signed_policy_envelope(
         "artifact_sha256": sha,
         "source_policy_sha256": sha,
         "target_platform": "linux",
-        "target_agent_version": env!("CARGO_PKG_VERSION"),
+        "target_agent_version": crate::AGENT_VERSION,
         "required_capabilities": required_capabilities,
         "format": format,
         "artifact": base64::engine::general_purpose::STANDARD.encode(body.as_bytes()),

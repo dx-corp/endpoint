@@ -98,11 +98,16 @@ use anyhow::{Context, Result};
 #[cfg(target_os = "linux")]
 use clap::{Parser, Subcommand};
 
+const AGENT_VERSION: &str = match option_env!("MERLIN_RELEASE_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 #[cfg(target_os = "linux")]
 #[derive(Parser)]
 #[command(
     name = "merlin",
-    version,
+    version = AGENT_VERSION,
     about = "Deixic Endpoint: endpoint telemetry and policy enforcement for Linux"
 )]
 struct Cli {

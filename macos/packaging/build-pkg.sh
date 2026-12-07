@@ -40,22 +40,41 @@ printf 'Building Deixic Endpoint for: %s\n' "$ARCHES"
 # checkout is put back once the collector is compiled, so nothing is committed.
 MANIFEST_SWIFT=$MACOS_DIR/Sources/MerlinMacOS/Manifest.swift
 MANIFEST_TOML=$REPO_DIR/collection-manifest.d/settings.toml
+SYNC_SWIFT=$MACOS_DIR/Sources/MerlinMacOS/Sync.swift
+BUILD_BACKUP=$(mktemp -d "${TMPDIR:-/tmp}/merlin-build.XXXXXX")
+cp "$SYNC_SWIFT" "$BUILD_BACKUP/Sync.swift"
+restore_build_sources() {
+  cp "$BUILD_BACKUP/Sync.swift" "$SYNC_SWIFT"
+  if [ -f "$BUILD_BACKUP/Manifest.swift" ]; then
+    cp "$BUILD_BACKUP/Manifest.swift" "$MANIFEST_SWIFT"
+    cp "$BUILD_BACKUP/settings.toml" "$MANIFEST_TOML"
+  fi
+  rm -rf "$BUILD_BACKUP"
+}
+trap restore_build_sources EXIT
+trap 'exit 1' HUP INT TERM
+# Stamp the collector check-in and CLI from the same version as the installer.
+AGENT_VERSION_PLACEHOLDER='let merlinAgentVersion = "0.1.0"'
+[ "$(grep -c -x -F "$AGENT_VERSION_PLACEHOLDER" "$SYNC_SWIFT")" = 1 ] ||
+  { printf '%s\n' 'collector agent version placeholder missing or ambiguous' >&2; exit 65; }
+awk -v placeholder="$AGENT_VERSION_PLACEHOLDER" -v version="$VERSION" '
+  $0 == placeholder { print "let merlinAgentVersion = \"" version "\""; next }
+  { print }
+' "$BUILD_BACKUP/Sync.swift" > "$SYNC_SWIFT"
 if [ "$MODE" = production ] || [ "$MODE" = candidate ]; then
-  MANIFEST_BACKUP=$(mktemp -d "${TMPDIR:-/tmp}/merlin-manifest.XXXXXX")
-  cp "$MANIFEST_SWIFT" "$MANIFEST_BACKUP/Manifest.swift"
-  cp "$MANIFEST_TOML" "$MANIFEST_BACKUP/settings.toml"
-  trap 'cp "$MANIFEST_BACKUP/Manifest.swift" "$MANIFEST_SWIFT"; cp "$MANIFEST_BACKUP/settings.toml" "$MANIFEST_TOML"; rm -rf "$MANIFEST_BACKUP"' EXIT HUP INT TERM
+  cp "$MANIFEST_TOML" "$BUILD_BACKUP/settings.toml"
+  cp "$MANIFEST_SWIFT" "$BUILD_BACKUP/Manifest.swift"
   "$REPO_DIR/packaging/stamp-manifest-version.sh" "$VERSION" "$REPO_DIR"
 fi
 BIN_DIR=$(sh "$SCRIPT_DIR/build-universal.sh" "$MACOS_DIR" "$@")
-if [ "$MODE" = production ] || [ "$MODE" = candidate ]; then
-  cp "$MANIFEST_BACKUP/Manifest.swift" "$MANIFEST_SWIFT"
-  cp "$MANIFEST_BACKUP/settings.toml" "$MANIFEST_TOML"
-  rm -rf "$MANIFEST_BACKUP"
-  trap - EXIT HUP INT TERM
-fi
+restore_build_sources
+trap - EXIT HUP INT TERM
 SOURCE_BIN=$BIN_DIR/MerlinMacOS
 [ -x "$SOURCE_BIN" ] || { printf 'built binary not found: %s\n' "$SOURCE_BIN" >&2; exit 70; }
+if lipo "$SOURCE_BIN" -verify_arch "$(uname -m)"; then
+  [ "$("$SOURCE_BIN" --version)" = "$VERSION" ] ||
+    { printf 'collector version does not match package version %s\n' "$VERSION" >&2; exit 65; }
+fi
 
 STAGE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/merlin-pkg.XXXXXX")
 trap 'rm -rf "$STAGE_DIR"' EXIT HUP INT TERM
