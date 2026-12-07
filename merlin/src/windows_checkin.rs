@@ -13,6 +13,7 @@ use std::time::Duration;
 use anyhow::{Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 
+use crate::AGENT_VERSION;
 use crate::posture_report::DevicePosture;
 use crate::windows_discovery::{WindowsDiscovery, valid_workspace_root};
 use crate::windows_wsl::DeviceAiLocationCoverage;
@@ -26,7 +27,6 @@ const MIN_INTERVAL: Duration = Duration::from_secs(60);
 const MAX_INTERVAL: Duration = Duration::from_secs(3600);
 /// Wait after a failed check-in.
 const RETRY_INTERVAL: Duration = MIN_INTERVAL;
-const AGENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The per-device configuration MDM delivers. Holds the device token, so it
 /// is never serialized or printed (`Debug` redacts the token).

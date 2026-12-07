@@ -281,7 +281,7 @@ fn decode_policy_envelope(
     );
     anyhow::ensure!(
         payload.target_agent_version.is_empty()
-            || payload.target_agent_version == env!("CARGO_PKG_VERSION"),
+            || payload.target_agent_version == crate::AGENT_VERSION,
         "sync: policy artifact targets another agent version"
     );
     anyhow::ensure!(
@@ -1097,7 +1097,7 @@ impl SyncClient {
         let request_body = serde_json::to_vec(&DeviceCheckInRequest {
             host: &self.host,
             platform: "linux",
-            agent_version: env!("CARGO_PKG_VERSION"),
+            agent_version: crate::AGENT_VERSION,
             os_version: &os_version,
             kernel_version: &kernel_version,
             sensor_mode: &self.cfg.sensor_mode,

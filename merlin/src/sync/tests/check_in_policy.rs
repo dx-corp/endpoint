@@ -66,6 +66,7 @@ fn check_in_sends_device_identity_and_accepts_empty_queue() {
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(body["host"].as_str(), Some("test-host"));
         assert_eq!(body["platform"].as_str(), Some("linux"));
+        assert_eq!(body["agent_version"].as_str(), Some(crate::AGENT_VERSION));
         assert_eq!(body["current_rules_sha256"].as_str(), Some("deadbeef"));
         assert!(body["os_info"].is_object());
         assert_eq!(
@@ -249,10 +250,7 @@ fn device_lifecycle_against_live_server_on_linux() {
     let device = &detail_json["device"];
     assert_eq!(device["host"].as_str(), Some(expected_host.as_str()));
     assert_eq!(device["platform"].as_str(), Some("linux"));
-    assert_eq!(
-        device["agent_version"].as_str(),
-        Some(env!("CARGO_PKG_VERSION"))
-    );
+    assert_eq!(device["agent_version"].as_str(), Some(crate::AGENT_VERSION));
     assert_eq!(device["status"].as_str(), Some("healthy"));
     assert_eq!(
         device["capabilities"].as_array(),

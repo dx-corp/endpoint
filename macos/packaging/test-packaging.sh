@@ -57,6 +57,14 @@ MERLIN_UPDATE_PUBLIC_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
   "$SCRIPT_DIR/build-app.sh"
 [ "$(plutil -extract SURequireSignedFeed raw "$TEMP_DIR/fixture.app/Contents/Info.plist")" = true ]
 [ "$(plutil -extract SUEnableAutomaticChecks raw "$TEMP_DIR/fixture.app/Contents/Info.plist")" = true ]
+
+# Use a version distinct from the source default. build-pkg verifies that
+# the compiled collector reports exactly the installer version.
+MERLIN_RELEASE_MODE=development MERLIN_CODE_SIGN_IDENTITY=- MERLIN_NATIVE_SIGN_IN_ENABLED=0 \
+MERLIN_PKG_VERSION=1.9.0 MERLIN_PKG_OUTPUT="$TEMP_DIR/Merlin-1.9.0.pkg" \
+MERLIN_SPARKLE_FRAMEWORK="$TEMP_DIR/Sparkle.framework" \
+  "$SCRIPT_DIR/build-pkg.sh"
+
 [ "$(plutil -extract MachServices.com\.evalops\.merlin\.status raw "$SCRIPT_DIR/com.evalops.merlin.plist" 2>/dev/null || true)" = true ] ||
   /usr/libexec/PlistBuddy -c 'Print :MachServices:com.evalops.merlin.status' "$SCRIPT_DIR/com.evalops.merlin.plist" | grep -q true
 if MERLIN_RELEASE_MODE=production MERLIN_CODE_SIGN_IDENTITY=- "$SCRIPT_DIR/validate-release-config.sh" >/dev/null 2>&1; then

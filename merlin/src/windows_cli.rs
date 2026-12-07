@@ -17,7 +17,7 @@ use crate::{windows_host, windows_posture, windows_wsl};
 #[derive(Parser)]
 #[command(
     name = "merlin",
-    version,
+    version = crate::AGENT_VERSION,
     about = "Deixic Endpoint: inventory, AI tool discovery and posture for Windows"
 )]
 struct Cli {
