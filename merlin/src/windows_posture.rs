@@ -1,6 +1,7 @@
 //! Windows device posture: the platform-neutral checks `firewall`,
 //! `auto_updates`, `endpoint_protection`, `remote_access`,
-//! `password_manager`, `disk_encryption`, `os_updates` and `screen_lock`.
+//! `password_manager`, `disk_encryption`, `os_updates`, `screen_lock` and
+//! `removable_media`.
 //! They read HKLM registry values, installed-program names, running process
 //! image names, loaded user hives' screen saver settings and two fixed
 //! read-only PowerShell expressions through `PostureSources`, so the
@@ -93,6 +94,11 @@ pub(crate) const FIREWALL_GPO_KEY: &str = r"SOFTWARE\Policies\Microsoft\WindowsF
 pub(crate) const WINDOWS_UPDATE_GPO: &str = r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU";
 pub(crate) const WUAUSERV_KEY: &str = r"SYSTEM\CurrentControlSet\Services\wuauserv";
 pub(crate) const TERMINAL_SERVER_KEY: &str = r"SYSTEM\CurrentControlSet\Control\Terminal Server";
+/// Group Policy "All Removable Storage classes: Deny all access".
+pub(crate) const REMOVABLE_STORAGE_POLICY_KEY: &str =
+    r"SOFTWARE\Policies\Microsoft\Windows\RemovableStorageDevices";
+/// The USB mass storage driver; `Start` 4 means disabled.
+pub(crate) const USBSTOR_KEY: &str = r"SYSTEM\CurrentControlSet\Services\USBSTOR";
 pub(crate) const SYSTEM_POLICY_KEY: &str =
     r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System";
 
@@ -111,6 +117,7 @@ const CHECK_KEYS: &[&str] = &[
     "os_updates",
     "password_manager",
     "remote_access",
+    "removable_media",
     "screen_lock",
 ];
 
@@ -119,7 +126,7 @@ fn risk_weight(check: &str) -> u8 {
         "disk_encryption" => 40,
         "os_updates" | "firewall" | "endpoint_protection" => 15,
         "screen_lock" | "remote_access" => 10,
-        "auto_updates" => 5,
+        "auto_updates" | "removable_media" => 5,
         _ => 0,
     }
 }
@@ -185,6 +192,7 @@ pub(crate) fn collect(src: &impl PostureSources, now: SystemTime) -> DevicePostu
     checks.insert("disk_encryption", disk_encryption(&reader));
     checks.insert("os_updates", os_updates(&reader));
     checks.insert("screen_lock", screen_lock(&reader));
+    checks.insert("removable_media", removable_media(&reader));
     summarize(
         checks,
         reader.observed_at.clone(),
@@ -208,6 +216,43 @@ fn read_failure(
         unavailable_check("requires_root", needs_elevation)
     } else {
         unavailable_check("unavailable", unreadable)
+    }
+}
+
+/// Passes when Group Policy denies all access to removable storage, or the
+/// USB mass storage driver is disabled. A read that fails, or a driver
+/// setting that is missing, with neither set is unavailable, never a finding.
+fn removable_media<S: PostureSources>(reader: &Reader<'_, S>) -> PostureCheck {
+    let policy = reader.src.dword(REMOVABLE_STORAGE_POLICY_KEY, "Deny_All");
+    let driver = reader.src.dword(USBSTOR_KEY, "Start");
+    let raw = format!("deny_all={policy:?};usbstor_start={driver:?}");
+    let (source, blocked) = match (policy, driver) {
+        (RegRead::Found(1), _) => ("registry.removable_storage_policy", true),
+        (_, RegRead::Found(4)) => ("registry.usbstor", true),
+        (RegRead::Denied | RegRead::Failed, _) => {
+            return read_failure(
+                policy,
+                "Removable storage policy is unreadable",
+                "Removable storage policy requires elevated access",
+            );
+        }
+        (_, RegRead::Denied | RegRead::Failed) => {
+            return read_failure(
+                driver,
+                "USB storage driver setting is unreadable",
+                "USB storage driver setting requires elevated access",
+            );
+        }
+        (_, RegRead::Found(_)) => ("registry.removable_storage_policy", false),
+        // Every Windows install registers the driver; no value is no reading.
+        _ => return unavailable_check("unavailable", "USB storage driver setting is unreadable"),
+    };
+    if blocked {
+        let detail = "Removable storage is blocked";
+        reader.check("pass", "blocked", None, detail, source, &raw)
+    } else {
+        let detail = "Removable storage is not blocked";
+        reader.check("finding", "allowed", Some("low"), detail, source, &raw)
     }
 }
 

@@ -723,6 +723,7 @@ mod tests {
                 timer_wants_dirs: vec![root.join("timers.target.wants")],
                 application_dirs: vec![root.join("applications")],
                 graphical_markers: vec![root.join("X11-unix")],
+                modprobe_dirs: vec![root.join("modprobe.d")],
             },
             ai_agents: ai::AgentPaths {
                 homes: vec![root.join("home")],
@@ -772,14 +773,20 @@ mod tests {
         .unwrap();
         fs::create_dir_all(paths.host.proc_root.join("7")).unwrap();
         fs::write(paths.host.proc_root.join("7/comm"), "falcon-sensor\n").unwrap();
+        fs::create_dir_all(&paths.host.modprobe_dirs[0]).unwrap();
+        fs::write(
+            paths.host.modprobe_dirs[0].join("usb-storage.conf"),
+            "install usb-storage /bin/false\n",
+        )
+        .unwrap();
 
         let posture = collect_from(&paths);
 
         assert_eq!(posture.overall, "secure");
         assert_eq!(posture.risk_score, 0);
         assert!(posture.findings.is_empty());
-        assert_eq!(posture.coverage.checks_available, 10);
-        assert_eq!(posture.coverage.checks_with_evidence, 10);
+        assert_eq!(posture.coverage.checks_available, 11);
+        assert_eq!(posture.coverage.checks_with_evidence, 11);
         for check in posture.checks.values() {
             assert_eq!(check.status, "pass");
             assert_eq!(check.evidence.as_ref().unwrap().evidence_hash.len(), 64);
@@ -825,7 +832,7 @@ mod tests {
         assert_eq!(posture.risk_score, 0);
         assert!(posture.findings.is_empty());
         assert_eq!(posture.coverage.checks_available, 0);
-        assert_eq!(posture.coverage.checks_unavailable, 10);
+        assert_eq!(posture.coverage.checks_unavailable, 11);
         let _ = fs::remove_dir_all(root);
     }
 
