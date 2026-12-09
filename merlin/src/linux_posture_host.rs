@@ -1,5 +1,6 @@
 //! Linux host hygiene checks with platform-neutral keys: os_updates,
-//! auto_updates, endpoint_protection, password_manager and remote_access.
+//! auto_updates, endpoint_protection, password_manager, remote_access and
+//! removable_media.
 //!
 //! Every check reads bounded files only; nothing is executed. Product lists
 //! are fixed and reviewed here. Values carry product names or counts, never
@@ -71,6 +72,7 @@ pub(super) struct HostPaths {
     pub timer_wants_dirs: Vec<PathBuf>,
     pub application_dirs: Vec<PathBuf>,
     pub graphical_markers: Vec<PathBuf>,
+    pub modprobe_dirs: Vec<PathBuf>,
 }
 
 impl HostPaths {
@@ -100,6 +102,14 @@ impl HostPaths {
             ]
             .map(PathBuf::from)
             .to_vec(),
+            modprobe_dirs: [
+                "/etc/modprobe.d",
+                "/run/modprobe.d",
+                "/usr/lib/modprobe.d",
+                "/lib/modprobe.d",
+            ]
+            .map(PathBuf::from)
+            .to_vec(),
         }
     }
 }
@@ -120,6 +130,10 @@ pub(super) fn collect(
     checks.insert(
         "remote_access",
         remote_access(processes.as_deref(), observed_at, privilege),
+    );
+    checks.insert(
+        "removable_media",
+        removable_media(paths, observed_at, privilege),
     );
     if paths.graphical_markers.iter().any(|marker| marker.is_dir()) {
         checks.insert(
@@ -482,6 +496,77 @@ fn password_manager(paths: &HostPaths, observed_at: &str, privilege: &'static st
     }
 }
 
+/// Whether modprobe configuration keeps the USB mass storage driver from
+/// loading: `install usb-storage /bin/false` (or `/bin/true`), as the CIS
+/// benchmarks set, or `blacklist usb-storage`. A configuration file that
+/// cannot be read leaves the check unavailable unless another one blocks it.
+fn removable_media(paths: &HostPaths, observed_at: &str, privilege: &'static str) -> PostureCheck {
+    const SOURCE: &str = "modprobe.d";
+    let module = |name: &str| matches!(name, "usb-storage" | "usb_storage");
+    let refuses = |command: &str| {
+        let program = command.rsplit('/').next().unwrap_or_default();
+        command.starts_with('/') && matches!(program, "false" | "true")
+    };
+    // Every distribution ships a modprobe.d; none at all is no reading.
+    let mut unreadable =
+        (!paths.modprobe_dirs.iter().any(|dir| dir.is_dir())).then_some("unavailable");
+    for dir in &paths.modprobe_dirs {
+        for path in sorted_entries(dir) {
+            if path.extension().is_none_or(|extension| extension != "conf") {
+                continue;
+            }
+            let raw = match read_bounded_nofollow(&path, MAX_CONFIG_BYTES) {
+                EvidenceRead::Data(raw) => raw,
+                EvidenceRead::RequiresRoot => {
+                    unreadable = Some("requires_root");
+                    continue;
+                }
+                _ => {
+                    unreadable.get_or_insert("unavailable");
+                    continue;
+                }
+            };
+            let text = String::from_utf8_lossy(&raw);
+            let blocked = text.lines().any(|line| {
+                let words: Vec<&str> = line.split_whitespace().collect();
+                match words.as_slice() {
+                    ["blacklist", name, ..] => module(name),
+                    ["install", name, command, ..] => module(name) && refuses(command),
+                    _ => false,
+                }
+            });
+            if blocked {
+                return evidence_check(
+                    "pass",
+                    "blocked",
+                    None,
+                    "USB storage is blocked",
+                    SOURCE,
+                    privilege,
+                    observed_at,
+                    &raw,
+                );
+            }
+        }
+    }
+    match unreadable {
+        Some("requires_root") => {
+            unavailable_check("requires_root", "Module configuration requires root access")
+        }
+        Some(_) => unavailable_check("unavailable", "Module configuration is unreadable"),
+        None => evidence_check(
+            "finding",
+            "allowed",
+            Some("low"),
+            "USB storage is not blocked",
+            SOURCE,
+            privilege,
+            observed_at,
+            b"none",
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -504,6 +589,7 @@ mod tests {
             timer_wants_dirs: vec![root.join("timers.target.wants")],
             application_dirs: vec![root.join("applications")],
             graphical_markers: vec![root.join("X11-unix")],
+            modprobe_dirs: vec![root.join("modprobe.d")],
         };
         (root, paths)
     }
@@ -649,5 +735,32 @@ mod tests {
             "apply_updates=True".to_ascii_lowercase().as_str()
         ));
         assert!(!dnf_applies("apply_updates = no"));
+    }
+
+    #[test]
+    fn removable_media_is_blocked_only_by_a_modprobe_rule_for_usb_storage() {
+        let (root, paths) = host("removable");
+        let status = |paths: &HostPaths| run(paths)["removable_media"].status;
+        assert_eq!(status(&paths), "unavailable");
+        let dir = &paths.modprobe_dirs[0];
+        fs::create_dir_all(dir).unwrap();
+        assert_eq!(status(&paths), "finding");
+        fs::write(
+            dir.join("other.conf"),
+            "blacklist pcspkr\ninstall usb-storage /sbin/modprobe --ignore-install usb-storage\n",
+        )
+        .unwrap();
+        fs::write(dir.join("notes.txt"), "blacklist usb-storage\n").unwrap();
+        assert_eq!(status(&paths), "finding");
+        fs::write(
+            dir.join("cis.conf"),
+            "# CIS 1.1.1.8\ninstall usb-storage /bin/false\n",
+        )
+        .unwrap();
+        assert_eq!(status(&paths), "pass");
+        fs::remove_file(dir.join("cis.conf")).unwrap();
+        fs::write(dir.join("usb.conf"), "blacklist usb_storage\n").unwrap();
+        assert_eq!(status(&paths), "pass");
+        fs::remove_dir_all(root).unwrap();
     }
 }

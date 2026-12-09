@@ -73,6 +73,7 @@ fn hardened() -> FakeHost {
             (key(FIREWALL_POLICY_KEY, r"PublicProfile\EnableFirewall"), 1),
             (key(WUAUSERV_KEY, r"\Start"), 3),
             (key(TERMINAL_SERVER_KEY, r"\fDenyTSConnections"), 1),
+            (key(REMOVABLE_STORAGE_POLICY_KEY, r"\Deny_All"), 1),
         ]
         .into_iter()
         .collect(),
@@ -136,6 +137,9 @@ fn an_exposed_host_reports_findings_with_product_names() {
     host.shell.insert(BITLOCKER_EXPRESSION, "Off".into());
     host.shell.insert(PENDING_UPDATES_EXPRESSION, "7".into());
     host.desktops = Some(vec![desktop("1", "0", "300")]);
+    host.values
+        .remove(&key(REMOVABLE_STORAGE_POLICY_KEY, r"\Deny_All"));
+    host.values.insert(key(USBSTOR_KEY, r"\Start"), 3);
     let posture = collect(&host, at());
     for (check, expected) in [
         ("firewall", "disabled"),
@@ -146,6 +150,7 @@ fn an_exposed_host_reports_findings_with_product_names() {
         ("disk_encryption", "off"),
         ("os_updates", "7 pending"),
         ("screen_lock", "disabled"),
+        ("removable_media", "allowed"),
     ] {
         assert_eq!(posture.checks[check].status, "finding", "{check}");
         assert_eq!(value(&posture, check), expected, "{check}");
@@ -301,4 +306,22 @@ fn a_failed_registry_read_is_unavailable_not_requires_root() {
     for check in ["firewall", "auto_updates", "remote_access", "screen_lock"] {
         assert_eq!(posture.checks[check].status, "unavailable", "{check}");
     }
+}
+
+#[test]
+fn removable_media_is_blocked_by_policy_or_a_disabled_usb_driver() {
+    let status = |host: &FakeHost| collect(host, at()).checks["removable_media"].status;
+    let mut host = hardened();
+    assert_eq!(status(&host), "pass");
+    host.values
+        .remove(&key(REMOVABLE_STORAGE_POLICY_KEY, r"\Deny_All"));
+    assert_eq!(status(&host), "unavailable");
+    host.values.insert(key(USBSTOR_KEY, r"\Start"), 3);
+    assert_eq!(status(&host), "finding");
+    host.values.insert(key(USBSTOR_KEY, r"\Start"), 4);
+    assert_eq!(status(&host), "pass");
+    host.values.insert(key(USBSTOR_KEY, r"\Start"), 3);
+    host.denied
+        .push(key(REMOVABLE_STORAGE_POLICY_KEY, r"\Deny_All"));
+    assert_eq!(status(&host), "requires_root");
 }
