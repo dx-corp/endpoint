@@ -9,9 +9,11 @@
 //! `<base>.<yyyyMMdd-HHmmss>.jsonl` next to itself, a fresh live file is
 //! opened, and the segment is gzip-compressed on a background task — never
 //! on the write path. The uncompressed segment is deleted only after a
-//! successful compress+fsync; a crash leaves an orphan that a startup
-//! sweep compresses. Rotation failure keeps the live file and logs:
-//! telemetry continuity beats segmentation.
+//! successful compress+fsync+rename (the gzip is written under a
+//! `.gz.partial` name first, so the uploader never sees half a file); a
+//! crash leaves an orphan that a startup sweep compresses. Rotation
+//! failure keeps the live file and logs: telemetry continuity beats
+//! segmentation.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -584,28 +586,53 @@ pub fn read_segment_no_follow(path: &Path, max_bytes: u64) -> Result<SegmentFile
     Ok(SegmentFile { body, modified })
 }
 
-/// Compress one finished segment to "<path>.gz" and delete the original —
-/// only after the compressed file is fully written and fsynced. The whole
-/// segment is read into memory (segments are rotation-bounded; fine for a
-/// teaching sensor). Real gzip (RFC 1952) via flate2/miniz_oxide.
+/// Compress one finished segment to "<path>.gz" and delete the original.
+/// The gzip is written to "<path>.gz.partial", fsynced, and only then
+/// renamed to "<path>.gz", so the uploader (which takes any "*.jsonl.gz")
+/// never reads a half-written file. While the original still exists it is
+/// the record: a "<path>.gz" already beside it was never confirmed complete
+/// (builds that wrote the gzip under its final name left a truncated one
+/// when the write failed), and the rename replaces it. The whole segment is read into memory (segments are
+/// rotation-bounded). Real gzip (RFC 1952) via flate2/miniz_oxide.
 pub fn compress_segment(path: &Path) -> Result<PathBuf> {
     let input = read_segment_no_follow(path, 64 << 20)?.body;
     let gz_path = PathBuf::from(format!("{}.gz", path.display()));
+    let partial = partial_gz_path(path);
     let mut out = OpenOptions::new()
-        .create_new(true)
+        .create(true)
         .write(true)
+        .truncate(true)
         .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW)
         .mode(0o600)
-        .open(&gz_path)
-        .with_context(|| format!("creating {}", gz_path.display()))?;
-    {
+        .open(&partial)
+        .with_context(|| format!("creating {}", partial.display()))?;
+    let written = (|| -> Result<()> {
         let mut enc = GzEncoder::new(&mut out, Compression::default());
         enc.write_all(&input)?;
         enc.finish()?;
+        out.sync_all()?;
+        Ok(())
+    })();
+    drop(out);
+    if let Err(e) = written {
+        let _ = fs::remove_file(&partial);
+        return Err(e.context(format!("writing {}", partial.display())));
     }
-    out.sync_all()?;
+    fs::rename(&partial, &gz_path)
+        .with_context(|| format!("renaming {} into place", partial.display()))?;
+    if let Some(dir) = gz_path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        File::open(dir)
+            .and_then(|d| d.sync_all())
+            .with_context(|| format!("syncing {}", dir.display()))?;
+    }
     fs::remove_file(path)?;
     Ok(gz_path)
+}
+
+/// Where `compress_segment` writes before the rename. Neither the sweep
+/// (".jsonl") nor the uploader (".jsonl.gz") matches this name.
+fn partial_gz_path(segment: &Path) -> PathBuf {
+    PathBuf::from(format!("{}.gz.partial", segment.display()))
 }
 
 /// Startup sweep: compress orphaned (uncompressed) segments next to the
@@ -620,6 +647,18 @@ pub fn sweep_orphans(live_path: &Path) -> Result<usize> {
     for entry in fs::read_dir(dir).with_context(|| format!("sweeping {}", dir.display()))? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
+        // A compression the previous run did not finish. The sweep runs
+        // before the writer starts, so no compression is in flight here.
+        if name
+            .strip_suffix(".gz.partial")
+            .is_some_and(|segment| is_segment_name(segment, &live_name))
+        {
+            match fs::remove_file(entry.path()) {
+                Ok(()) => log::info!("removed unfinished compression {name}"),
+                Err(e) => log::warn!("could not remove unfinished compression {name}: {e}"),
+            }
+            continue;
+        }
         if !is_segment_name(&name, &live_name) {
             continue;
         }
@@ -768,6 +807,7 @@ mod tests {
     fn cleanup(p: &Path) {
         let _ = fs::remove_file(p);
         let _ = fs::remove_file(PathBuf::from(format!("{}.gz", p.display())));
+        let _ = fs::remove_file(partial_gz_path(p));
     }
 
     #[test]
@@ -1076,6 +1116,50 @@ mod tests {
         assert_eq!(fs::read_to_string(&live).unwrap(), "live-data\n");
         cleanup(&live);
         cleanup(&orphan);
+    }
+
+    /// A previous run left "<segment>.gz" beside its segment (an earlier
+    /// build wrote the gzip under its final name, so a failed write left a
+    /// truncated one). Every boot's sweep then failed with "File exists" and
+    /// the uploader kept sending the truncated file. The segment is the
+    /// record: the sweep replaces the stale gzip with a complete one.
+    #[test]
+    fn sweep_replaces_a_stale_gzip_left_beside_its_segment() {
+        let live = tmp("stale-gz");
+        cleanup(&live);
+        let orphan = segment_path(&live, "20260101-000000");
+        let gz = PathBuf::from(format!("{}.gz", orphan.display()));
+        cleanup(&orphan);
+        fs::write(&orphan, "first\nsecond\n").unwrap();
+        fs::set_permissions(&orphan, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::write(&gz, [0x1f_u8, 0x8b, 0x08]).unwrap();
+        let stray = partial_gz_path(&segment_path(&live, "20260101-000001"));
+        fs::write(&stray, "half").unwrap();
+
+        assert_eq!(sweep_orphans(&live).unwrap(), 1);
+        assert!(
+            !orphan.exists(),
+            "the segment is removed once its gzip is in place"
+        );
+        assert!(!stray.exists(), "an unfinished compression is removed");
+        assert!(!partial_gz_path(&orphan).exists());
+        assert_eq!(gunzip(&gz).unwrap(), "first\nsecond\n");
+        cleanup(&live);
+        cleanup(&orphan);
+    }
+
+    /// The uploader takes every "*.jsonl.gz"; the name written while
+    /// compressing must be one neither it nor the sweep picks up.
+    #[test]
+    fn the_in_progress_name_is_neither_a_segment_nor_uploadable() {
+        let segment = segment_path(
+            Path::new("/var/lib/merlin/merlin-events.jsonl"),
+            "20260802-141530",
+        );
+        let partial = partial_gz_path(&segment);
+        let name = partial.file_name().unwrap().to_string_lossy();
+        assert!(!is_segment_name(&name, "merlin-events.jsonl"));
+        assert!(!name.ends_with(".gz"));
     }
 
     #[test]
