@@ -12,6 +12,7 @@ pub(super) fn assert_linux_posture(posture: &serde_json::Value) {
         "auto_updates",
         "endpoint_protection",
         "remote_access",
+        "removable_media",
     ] {
         assert!(checks.get(name).is_some_and(serde_json::Value::is_object));
     }
@@ -23,7 +24,7 @@ pub(super) fn assert_linux_posture(posture: &serde_json::Value) {
         .count() as u64;
     assert_eq!(
         posture["coverage"]["checks_total"].as_u64(),
-        Some(10 + u64::from(checks.contains_key("password_manager")) + ai_agent_checks)
+        Some(11 + u64::from(checks.contains_key("password_manager")) + ai_agent_checks)
     );
     assert!(
         checks
