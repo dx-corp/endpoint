@@ -136,7 +136,10 @@ struct LaunchdScanTests {
         let snap = Snapshotter(
             spool: spool, interval: 3600,
             launchdRoots: [dir + "/agents"],
-            utmpxPath: dir + "/no-utmpx-here"
+            utmpxPath: dir + "/no-utmpx-here",
+            // The host's real listeners open and close between ticks on a
+            // shared CI Mac; this test asserts launchd events only.
+            listeningSockets: { [] }
         )
         try FileManager.default.createDirectory(atPath: dir + "/agents", withIntermediateDirectories: true)
         snap.tick() // baseline
