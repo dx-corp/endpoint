@@ -209,7 +209,7 @@ final class Snapshotter: @unchecked Sendable {
     private let interval: TimeInterval
     private let launchdRoots: [String]
     private let utmpxPath: String
-    private let sweeper: LibprocSweeper
+    private let listeningSockets: @Sendable () -> Set<ListenSocket>
     private let queue = DispatchQueue(label: "merlin.snapshots", qos: .utility)
     private var timer: DispatchSourceTimer?
     private var state: SnapshotState?
@@ -219,13 +219,15 @@ final class Snapshotter: @unchecked Sendable {
         interval: TimeInterval,
         launchdRoots: [String]? = nil,
         utmpxPath: String = "/var/run/utmpx",
-        sweeper: LibprocSweeper = LibprocSweeper()
+        listeningSockets: @escaping @Sendable () -> Set<ListenSocket> = {
+            LibprocSweeper().listeningSockets()
+        }
     ) {
         self.spool = spool
         self.interval = interval
         self.launchdRoots = launchdRoots ?? Snapshotter.defaultRoots(root: geteuid() == 0)
         self.utmpxPath = utmpxPath
-        self.sweeper = sweeper
+        self.listeningSockets = listeningSockets
     }
 
     static func defaultRoots(root: Bool) -> [String] {
@@ -259,7 +261,7 @@ final class Snapshotter: @unchecked Sendable {
     func tick() {
         let new = SnapshotState(
             launchd: scanLaunchd(roots: launchdRoots),
-            listen: sweeper.listeningSockets(),
+            listen: listeningSockets(),
             users: readUserSessions(path: utmpxPath)
         )
         guard let prev = state else {
