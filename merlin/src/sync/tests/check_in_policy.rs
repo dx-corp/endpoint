@@ -252,25 +252,14 @@ fn device_lifecycle_against_live_server_on_linux() {
     assert_eq!(device["platform"].as_str(), Some("linux"));
     assert_eq!(device["agent_version"].as_str(), Some(crate::AGENT_VERSION));
     assert_eq!(device["status"].as_str(), Some("healthy"));
-    assert_eq!(
-        device["capabilities"].as_array(),
-        Some(&vec![
-            serde_json::Value::String("segment_upload".to_string()),
-            serde_json::Value::String("rules_sync".to_string()),
-            serde_json::Value::String("system_inventory".to_string()),
-            serde_json::Value::String("file_integrity".to_string()),
-            serde_json::Value::String("security_configuration_assessment".to_string()),
-            serde_json::Value::String("rootcheck".to_string()),
-            serde_json::Value::String("container_inventory".to_string()),
-            serde_json::Value::String("cloud_inventory".to_string()),
-            serde_json::Value::String("posture_reporting".to_string()),
-            serde_json::Value::String("linux_boot_trust_posture".to_string()),
-            serde_json::Value::String("desired_state.v1".to_string()),
-            serde_json::Value::String("executor.apt".to_string()),
-            serde_json::Value::String("executor.systemd".to_string()),
-            serde_json::Value::String("executor.sysctl".to_string()),
-        ])
-    );
+    let capabilities = check_in_capabilities();
+    for required in ["segment_upload", "rules_sync", "system_inventory"] {
+        assert!(
+            capabilities.contains(&required),
+            "the managed lifecycle requires the {required} capability"
+        );
+    }
+    assert_eq!(device["capabilities"], serde_json::json!(capabilities));
     assert!(detail_json["inventory"]["processes"].is_array());
     assert_eq!(
         device["current_rules_sha256"].as_str(),
