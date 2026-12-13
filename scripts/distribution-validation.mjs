@@ -6,7 +6,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-const NAMES = new Set(["endpoint", "private-runner", "private-deployment", "api", "examples", "plugins", "capobara", "borg", "ts-rs", "corpus"]);
+const NAMES = new Set(["endpoint", "private-runner", "private-deployment", "api", "examples", "plugins", "capobara", "borg", "witness", "ts-rs", "corpus"]);
 const SHA = /^[0-9a-f]{40}$/;
 const HEX = /^[0-9a-f]{64}$/;
 // `toolDigest` is the one provenance field with two legitimate shapes. Node
@@ -420,11 +420,40 @@ const BORG_INTERNAL = [
   [/\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b/, "a private IP address"],
 ];
 
-export async function validateBorgPublicText(root, files) {
-  for (const path of files.filter(f => /^(?:src\/|tests\/|docs\/|README\.md$|Cargo\.toml$)/.test(f))) {
+export async function validatePublicToolText(name, root, files) {
+  for (const path of files.filter(f => /^(?:src\/|tests\/|docs\/|deploy\/|README\.md$|Cargo\.toml$)/.test(f))) {
     const text = await readFile(join(root, path), "utf8");
-    for (const [pattern, what] of BORG_INTERNAL) requireValue(!pattern.test(text), `borg ${path} contains ${what}`);
+    for (const [pattern, what] of BORG_INTERNAL) requireValue(!pattern.test(text), `${name} ${path} contains ${what}`);
   }
+}
+
+export async function validateBorgPublicText(root, files) {
+  return validatePublicToolText("borg", root, files);
+}
+
+export function validateLocalDependencies(root, metadata) {
+  for (const pkg of metadata.packages) {
+    for (const dependency of pkg.dependencies) {
+      if (!dependency.path) continue;
+      const path = relative(resolve(root), resolve(dependency.path));
+      requireValue(path === "" || (!path.startsWith("../") && path !== ".." && !path.startsWith("/")),
+        `witness path dependency escapes projected crate: ${dependency.name}`);
+    }
+  }
+}
+
+export async function validateWitness(root, files) {
+  for (const required of ["Cargo.toml", "Cargo.lock", "README.md", "LICENSE", "docs/format.md", "src/main.rs", "src/lib.rs"]) {
+    requireValue(files.includes(required), `witness is missing ${required}`);
+  }
+  for (const path of files) requireValue(!/^scripts\//.test(path), `witness contains an internal surface: ${path}`);
+  const manifest = await readFile(join(root, "Cargo.toml"), "utf8");
+  requireValue(!/\bworkspace\s*=\s*true/.test(manifest), "witness manifest inherits workspace settings");
+  await validatePublicToolText("witness", root, files);
+  const metadata = JSON.parse(run("cargo", ["metadata", "--locked", "--format-version", "1"], root));
+  requireValue(metadata.workspace_members.length === 1, "witness standalone workspace gained a member");
+  requireValue(metadata.packages.find(pkg => pkg.id === metadata.workspace_members[0])?.name === "witness", "witness standalone member is not the crate");
+  validateLocalDependencies(root, metadata);
 }
 
 async function validateBorg(root, files) {
@@ -510,7 +539,7 @@ export async function validateDistribution({ name, target }) {
   await validateProvenance(name, root);
   const validators = {
     endpoint: validateEndpoint, "private-runner": validateRunner, "private-deployment": validateDeployment,
-    api: validateApi, examples: validateExamples, plugins: validatePlugins, capobara: validateCapobara, borg: validateBorg, "ts-rs": validateTsRs, corpus: validateCorpus,
+    api: validateApi, examples: validateExamples, plugins: validatePlugins, capobara: validateCapobara, borg: validateBorg, witness: validateWitness, "ts-rs": validateTsRs, corpus: validateCorpus,
   };
   await validators[name](root, files);
   return { name, target: root, files: files.length, valid: true };
