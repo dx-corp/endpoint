@@ -5,7 +5,7 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/merlin-packaging-test.XXXXXX")
 trap 'rm -rf "$TEMP_DIR"' EXIT HUP INT TERM
 
-plutil -lint "$SCRIPT_DIR/com.evalops.merlin.plist" "$SCRIPT_DIR/config.example.plist" >/dev/null
+plutil -lint "$SCRIPT_DIR/com.evalops.merlin.plist" "$SCRIPT_DIR/com.evalops.merlin.enrollment.plist" "$SCRIPT_DIR/config.example.plist" >/dev/null
 sh -n \
   "$SCRIPT_DIR/build-pkg.sh" \
   "$SCRIPT_DIR/validate-pkg.sh" \
@@ -30,10 +30,12 @@ if MERLIN_CONFIG_PATH=$TEMP_DIR/config.plist MERLIN_CONFIG_OWNER_UID=$(id -u) \
   exit 1
 fi
 
-if grep -Eq 'SyncKey|DeviceToken|MERLIN_SYNC_KEY|MERLIN_DEVICE_TOKEN' "$SCRIPT_DIR/com.evalops.merlin.plist"; then
-  printf '%s\n' 'launchd plist must not contain credentials' >&2
-  exit 1
-fi
+for launchd_plist in "$SCRIPT_DIR/com.evalops.merlin.plist" "$SCRIPT_DIR/com.evalops.merlin.enrollment.plist"; do
+  if grep -Eq 'SyncKey|DeviceToken|MERLIN_SYNC_KEY|MERLIN_DEVICE_TOKEN|EnrollmentToken' "$launchd_plist"; then
+    printf 'launchd plist must not contain credentials: %s\n' "$launchd_plist" >&2
+    exit 1
+  fi
+done
 
 plutil -lint "$SCRIPT_DIR/EndpointApp.Info.plist" "$SCRIPT_DIR/EndpointApp.component.plist" "$SCRIPT_DIR/Collector.Info.plist" >/dev/null
 plutil -lint "$SCRIPT_DIR/mdm/deixic-endpoint.mobileconfig" "$SCRIPT_DIR/mdm/deixic-endpoint-network-filter.mobileconfig" >/dev/null
@@ -67,6 +69,9 @@ MERLIN_SPARKLE_FRAMEWORK="$TEMP_DIR/Sparkle.framework" \
 
 [ "$(plutil -extract MachServices.com\.evalops\.merlin\.status raw "$SCRIPT_DIR/com.evalops.merlin.plist" 2>/dev/null || true)" = true ] ||
   /usr/libexec/PlistBuddy -c 'Print :MachServices:com.evalops.merlin.status' "$SCRIPT_DIR/com.evalops.merlin.plist" | grep -q true
+[ "$(plutil -extract Label raw "$SCRIPT_DIR/com.evalops.merlin.enrollment.plist")" = com.evalops.merlin.enrollment ]
+[ "$(/usr/libexec/PlistBuddy -c 'Print :MachServices:com.evalops.merlin.enrollment' "$SCRIPT_DIR/com.evalops.merlin.enrollment.plist")" = true ]
+grep -q '<string>enrollment-service</string>' "$SCRIPT_DIR/com.evalops.merlin.enrollment.plist"
 if MERLIN_RELEASE_MODE=production MERLIN_CODE_SIGN_IDENTITY=- "$SCRIPT_DIR/validate-release-config.sh" >/dev/null 2>&1; then
   printf '%s\n' 'Production accepted ad-hoc signing' >&2; exit 1
 fi

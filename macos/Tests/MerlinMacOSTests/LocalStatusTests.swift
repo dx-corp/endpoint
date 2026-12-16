@@ -114,4 +114,31 @@ import Testing
         object["schemaVersion"] = 2
         #expect(throws: (any Error).self) { try LocalDeviceStatus.decode(JSONSerialization.data(withJSONObject: object)) }
     }
+
+    @Test func enrollmentConfigurationRequiresExactBoundedFields() throws {
+        let valid = try enrollmentConfiguration()
+        #expect(LocalEnrollmentConfiguration.isValid(valid))
+        #expect(!LocalEnrollmentConfiguration.isValid(Data(repeating: 0, count: LocalEnrollmentConfiguration.maxEncodedBytes + 1)))
+        #expect(!LocalEnrollmentConfiguration.isValid(try enrollmentConfiguration(syncURL: "https://other.example")))
+        #expect(!LocalEnrollmentConfiguration.isValid(try enrollmentConfiguration(deviceID: "dev_invalid")))
+        #expect(!LocalEnrollmentConfiguration.isValid(try enrollmentConfiguration(deviceToken: "not-a-device-token")))
+        #expect(!LocalEnrollmentConfiguration.isValid(try enrollmentConfiguration(extra: ["Owner": "person@example.com"])))
+        #expect(!LocalEnrollmentConfiguration.isValid(try enrollmentConfiguration(policyKeys: "")))
+        #expect(!LocalEnrollmentConfiguration.isValid(try enrollmentConfiguration(policyKeys: "not-a-public-key")))
+    }
+
+    private func enrollmentConfiguration(syncURL: String = LocalEnrollmentConfiguration.syncURL,
+                                          deviceID: String = "dev_\(String(repeating: "a", count: 24))",
+                                          deviceToken: String = String(repeating: "c", count: 64),
+                                          policyKeys: String = String(repeating: "b", count: 64),
+                                          extra: [String: String] = [:]) throws -> Data {
+        var values: [String: String] = [
+            "SyncURL": syncURL,
+            "DeviceID": deviceID,
+            "DeviceToken": deviceToken,
+            "PolicyPublicKeys": policyKeys,
+        ]
+        values.merge(extra) { _, new in new }
+        return try PropertyListSerialization.data(fromPropertyList: values, format: .binary, options: 0)
+    }
 }

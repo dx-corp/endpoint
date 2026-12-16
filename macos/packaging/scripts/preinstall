@@ -2,4 +2,5 @@
 set -eu
 
 /bin/launchctl bootout system/com.evalops.merlin >/dev/null 2>&1 || true
+/bin/launchctl bootout system/com.evalops.merlin.enrollment >/dev/null 2>&1 || true
 exit 0

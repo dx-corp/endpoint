@@ -102,7 +102,9 @@ ln -s ../MerlinCollector.app/Contents/MacOS/merlin-macos "$ROOT_DIR/Library/Appl
 install -m 755 "$SCRIPT_DIR/merlin-launcher.sh" "$ROOT_DIR/Library/Application Support/Merlin/bin/merlin-launcher"
 install -m 644 "$REPO_DIR/rules/content/macos-lolbins.yaml" "$ROOT_DIR/Library/Application Support/Merlin/rules/rules.yaml"
 install -m 644 "$SCRIPT_DIR/com.evalops.merlin.plist" "$ROOT_DIR/Library/LaunchDaemons/com.evalops.merlin.plist"
+install -m 644 "$SCRIPT_DIR/com.evalops.merlin.enrollment.plist" "$ROOT_DIR/Library/LaunchDaemons/com.evalops.merlin.enrollment.plist"
 install -m 755 "$SCRIPT_DIR/merlin-configure.sh" "$ROOT_DIR/usr/local/sbin/merlin-configure"
+install -m 755 "$SCRIPT_DIR/uninstall.sh" "$ROOT_DIR/usr/local/sbin/merlin-uninstall"
 install -m 755 "$SCRIPT_DIR/scripts/preinstall" "$SCRIPTS_DIR/preinstall"
 install -m 755 "$SCRIPT_DIR/scripts/postinstall" "$SCRIPTS_DIR/postinstall"
 

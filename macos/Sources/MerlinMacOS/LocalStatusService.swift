@@ -1,8 +1,8 @@
 import Foundation
 import MerlinClientCore
 
-/// Root-owned launchd Mach service exporting one read-only method. Authentication
-/// is enforced by NSXPC on actual peer messages before dispatch to the object.
+/// Root-owned launchd Mach service exporting only a bounded status read.
+/// Authentication is enforced by NSXPC on actual peer messages before dispatch.
 final class LocalStatusService: NSObject, NSXPCListenerDelegate, MerlinLocalStatusProtocol {
     private let store: LocalStatusStore
     private let requirement: String

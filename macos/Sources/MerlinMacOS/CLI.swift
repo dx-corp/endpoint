@@ -9,6 +9,7 @@
 // Everything lands in an append-only JSONL spool.
 
 import ArgumentParser
+import Dispatch
 import Foundation
 
 @main
@@ -17,9 +18,22 @@ struct Merlin: ParsableCommand {
         commandName: "merlin-macos",
         abstract: "Deixic Endpoint: endpoint telemetry and policy enforcement for macOS",
         version: merlinAgentVersion,
-        subcommands: [RunCommand.self, CheckCommand.self, PostureCommand.self, GenHashCommand.self,
+        subcommands: [RunCommand.self, EnrollmentServiceCommand.self, CheckCommand.self, PostureCommand.self, GenHashCommand.self,
                       MCPHookCommand.self, ManifestCommand.self, DiscoverCommand.self]
     )
+}
+
+struct EnrollmentServiceCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "enrollment-service",
+        abstract: "Serve authenticated local installation and removal requests."
+    )
+
+    func run() throws {
+        let service = try LocalEnrollmentService.make()
+        service.start()
+        dispatchMain()
+    }
 }
 
 enum ProviderChoice: String, ExpressibleByArgument {

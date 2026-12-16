@@ -6,17 +6,22 @@ struct MerlinEndpointApp: App {
     @NSApplicationDelegateAdaptor(EndpointAppDelegate.self) private var appDelegate
     @StateObject private var session = EndpointSessionModel()
     @StateObject private var updater = EndpointUpdaterModel()
+    @StateObject private var enrollment = EndpointEnrollmentModel()
 
     var body: some Scene {
         // The primary scene presents device details on launch, including a fresh install.
         Window("Deixic Endpoint", id: "device-details") {
-            EndpointDetailView(model: appDelegate.model, session: session, updater: updater)
+            EndpointDetailView(model: appDelegate.model, session: session, updater: updater, enrollment: enrollment)
+                .onOpenURL { url in
+                    enrollment.receive(url)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
         }
         .defaultSize(width: 700, height: 680)
         .windowResizability(.contentMinSize)
 
         MenuBarExtra {
-            EndpointPopover(model: appDelegate.model, session: session, updater: updater)
+            EndpointPopover(model: appDelegate.model, session: session, updater: updater, enrollment: enrollment)
         } label: {
             EndpointMenuBarLabel(model: appDelegate.model)
         }
@@ -67,6 +72,7 @@ struct EndpointPopover: View {
     @ObservedObject var model: EndpointAppModel
     @ObservedObject var session: EndpointSessionModel
     @ObservedObject var updater: EndpointUpdaterModel
+    @ObservedObject var enrollment: EndpointEnrollmentModel
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -107,6 +113,10 @@ struct EndpointPopover: View {
             }
             Button("Check for updates…") { updater.checkForUpdates() }
                 .disabled(!updater.isAvailable)
+            Text("Uninstall keeps the workspace device record and local event data.")
+                .font(.caption).foregroundStyle(.secondary)
+            Button("Uninstall Deixic Endpoint", role: .destructive) { Task { await enrollment.remove() } }
+                .disabled(enrollment.state == .removing)
             Button("Quit Deixic Endpoint") { NSApp.terminate(nil) }
                 .font(.caption)
                 .foregroundStyle(.secondary)
