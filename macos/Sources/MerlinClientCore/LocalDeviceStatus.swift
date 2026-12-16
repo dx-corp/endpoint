@@ -63,7 +63,10 @@ public struct LocalEnforcementNotice: Codable, Sendable, Equatable {
 public struct LocalDeviceStatus: Codable, Sendable, Equatable {
     public static let maxEncodedBytes = 32 * 1024
     public static let maxAge: TimeInterval = 300
-    public static let checkIDs = ["filevault", "sip", "gatekeeper", "firewall", "authenticated_root", "secure_boot", "software_updates"]
+    public static let checkIDs = [
+        "filevault", "screen_lock", "os_updates", "auto_updates", "sip", "gatekeeper",
+        "firewall", "authenticated_root", "secure_boot",
+    ]
 
     public let schemaVersion: Int
     public let observedAt: Date

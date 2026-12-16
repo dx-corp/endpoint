@@ -13,7 +13,7 @@ LABEL=com.evalops.merlin
 LAUNCHER=$BASE_DIR/bin/merlin-launcher
 
 usage() {
-  printf '%s\n' "usage: $0 install <source.plist> | status | verify | start | stop" >&2
+  printf '%s\n' "usage: $0 install <source.plist> | install-stdin | status | verify | start | stop" >&2
   exit 64
 }
 
@@ -46,6 +46,19 @@ case "$command" in
     launchctl bootstrap system "$LAUNCHD_PLIST"
     launchctl kickstart -k "system/$LABEL"
     printf '%s\n' 'Deixic Endpoint configuration installed and service started.'
+    ;;
+  install-stdin)
+    [ "$#" -eq 1 ] || usage
+    umask 077
+    mkdir -p "$BASE_DIR"
+    source_path=$(mktemp "$BASE_DIR/.config.plist.stdin.XXXXXX")
+    trap 'rm -f "$source_path"' EXIT HUP INT TERM
+    /bin/cat > "$source_path"
+    source_size=$(/usr/bin/wc -c < "$source_path" | /usr/bin/tr -d '[:space:]')
+    [ "$source_size" -le 16384 ] || { printf '%s\n' 'configuration exceeds the 16 KiB size limit' >&2; exit 65; }
+    "$0" install "$source_path"
+    rm -f "$source_path"
+    trap - EXIT HUP INT TERM
     ;;
   status)
     [ "$#" -eq 1 ] || usage

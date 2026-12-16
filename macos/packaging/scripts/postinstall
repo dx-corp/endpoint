@@ -10,9 +10,9 @@ LABEL=com.evalops.merlin
 /bin/chmod -R go-w "$BASE_DIR/MerlinCollector.app"
 /bin/chmod 755 "$BASE_DIR/bin/merlin-macos" "$BASE_DIR/bin/merlin-launcher"
 /bin/chmod 644 "$BASE_DIR/rules/rules.yaml"
-/usr/sbin/chown root:wheel /Library/LaunchDaemons/com.evalops.merlin.plist /usr/local/sbin/merlin-configure
-/bin/chmod 644 /Library/LaunchDaemons/com.evalops.merlin.plist
-/bin/chmod 755 /usr/local/sbin/merlin-configure
+/usr/sbin/chown root:wheel /Library/LaunchDaemons/com.evalops.merlin.plist /Library/LaunchDaemons/com.evalops.merlin.enrollment.plist /usr/local/sbin/merlin-configure /usr/local/sbin/merlin-uninstall
+/bin/chmod 644 /Library/LaunchDaemons/com.evalops.merlin.plist /Library/LaunchDaemons/com.evalops.merlin.enrollment.plist
+/bin/chmod 755 /usr/local/sbin/merlin-configure /usr/local/sbin/merlin-uninstall
 
 /bin/mkdir -p "$BASE_DIR/spool" /Library/Logs/Merlin
 /usr/sbin/chown root:wheel "$BASE_DIR/spool" /Library/Logs/Merlin
@@ -20,6 +20,9 @@ LABEL=com.evalops.merlin
 /usr/bin/touch /Library/Logs/Merlin/merlin.log
 /usr/sbin/chown root:wheel /Library/Logs/Merlin/merlin.log
 /bin/chmod 600 /Library/Logs/Merlin/merlin.log
+
+/bin/launchctl bootstrap system /Library/LaunchDaemons/com.evalops.merlin.enrollment.plist
+/bin/launchctl kickstart -k system/com.evalops.merlin.enrollment
 
 # The generic package intentionally carries no credentials. MDM may install a
 # device-specific config before or after the package; start only when one is

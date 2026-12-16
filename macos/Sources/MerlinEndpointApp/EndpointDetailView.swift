@@ -6,6 +6,7 @@ struct EndpointDetailView: View {
     @ObservedObject var model: EndpointAppModel
     @ObservedObject var session: EndpointSessionModel
     @ObservedObject var updater: EndpointUpdaterModel
+    @ObservedObject var enrollment: EndpointEnrollmentModel
 
     var body: some View {
         ScrollView {
@@ -31,6 +32,9 @@ struct EndpointDetailView: View {
                 GroupBox {
                     EndpointSessionView(session: session).padding(12)
                 }
+                if enrollment.state != .waitingForLink || model.status?.enrollment != .configured || enrollment.errorMessage != nil {
+                    enrollmentSection
+                }
                 if let status = model.status {
                     if let notice = status.enforcement {
                         GroupBox { EnforcementNoticeView(notice: notice).padding(12) }
@@ -40,6 +44,8 @@ struct EndpointDetailView: View {
                         checksSection(status, stale: status.isStale(at: context.date) || !status.collectorRunning)
                     }
                 }
+                privacySection
+                uninstallSection
                 Link(destination: URL(string: "https://merlin.dx-corp.net/")!) {
                     Label("Open fleet administration", systemImage: "arrow.up.right.square")
                 }
@@ -59,6 +65,81 @@ struct EndpointDetailView: View {
         }
         .frame(minWidth: 560, minHeight: 480)
         .task { await session.monitor() }
+    }
+
+    private var enrollmentSection: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Join your workspace").font(.headline)
+                switch enrollment.state {
+                case .waitingForLink:
+                    Text("Open Add this Mac from your workspace Devices page. The link will bring its short-lived code here.")
+                        .font(.callout).foregroundStyle(.secondary)
+                case .ready:
+                    Text(enrollment.message ?? "The short-lived code is ready.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Text("This Mac is assigned to the person who created the link.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    TextField("Mac name", text: $enrollment.deviceName)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Enroll this Mac") { Task { await enrollment.beginEnrollment(); await model.refresh() } }
+                        .disabled(!enrollment.canEnroll)
+                case .enrolling, .installing:
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text(enrollment.message ?? "Setting up this Mac…")
+                    }
+                    .font(.callout)
+                case .configurationRetry:
+                    Text(enrollment.errorMessage ?? "Local setup did not finish.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Button("Retry setup") { Task { await enrollment.retryConfiguration(); await model.refresh() } }
+                case .configured:
+                    Text(enrollment.message ?? "Deixic Endpoint is configured.")
+                        .font(.callout).foregroundStyle(.secondary)
+                case .uncertain:
+                    Text(enrollment.errorMessage ?? "Check Devices before starting this enrollment again.")
+                        .font(.callout).foregroundStyle(.secondary)
+                case .removing:
+                    Text(enrollment.message ?? "Removal started.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                if let error = enrollment.errorMessage, enrollment.state != .configurationRetry && enrollment.state != .uncertain {
+                    Text(error).font(.callout).foregroundStyle(.red)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+        }
+    }
+
+    private var privacySection: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("What Endpoint reads").font(.headline)
+                Text("Security settings such as FileVault, firewall, screen lock, and updates; device and operating-system inventory; app launches and command arguments; network destinations and DNS names; and file paths and change metadata.")
+                    .font(.callout)
+                Text("What it does not upload").font(.headline)
+                Text("File contents, raw known-app configuration, private keys, screen images, or typed keystrokes. It reads specific settings to report their state, not the contents of your documents.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+        }
+    }
+
+    private var uninstallSection: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Remove this Mac").font(.headline)
+                Text("Uninstall stops reporting and removes the app and collector. The workspace device record, local configuration, event queue, and logs are kept.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Button("Uninstall Deixic Endpoint", role: .destructive) { Task { await enrollment.remove() } }
+                    .disabled(enrollment.state == .removing)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+        }
     }
 
     private func reportingSection(_ status: LocalDeviceStatus) -> some View {
@@ -160,8 +241,9 @@ private struct PostureCheckRow: View {
     }
 
     private var title: String {
-        ["filevault": "FileVault", "sip": "System Integrity Protection", "gatekeeper": "Gatekeeper",
-         "firewall": "Firewall", "software_updates": "Software updates", "mdm": "Device management",
+        ["filevault": "FileVault", "screen_lock": "Screen lock", "os_updates": "OS updates",
+         "auto_updates": "Automatic updates", "sip": "System Integrity Protection", "gatekeeper": "Gatekeeper",
+         "firewall": "Firewall", "mdm": "Device management",
          "authenticated_root": "Signed system volume", "secure_boot": "Secure Boot",
          "tcc": "Privacy permissions", "sysext": "System extensions"][check.id]
             ?? check.id.replacingOccurrences(of: "_", with: " ").capitalized
@@ -194,7 +276,7 @@ private struct PostureCheckRow: View {
     }
 
     private var settingsCheck: Bool {
-        check.status == .finding && ["filevault", "firewall", "software_updates", "gatekeeper"].contains(check.id)
+        check.status == .finding && ["filevault", "screen_lock", "os_updates", "auto_updates", "firewall", "gatekeeper"].contains(check.id)
     }
 
     private var remediation: String {
@@ -203,8 +285,10 @@ private struct PostureCheckRow: View {
         }
         switch check.id {
         case "filevault": return "Review FileVault in System Settings → Privacy & Security. Follow your organization’s recovery-key policy."
+        case "screen_lock": return "Review screen lock timing in System Settings → Lock Screen."
         case "firewall": return "Review Firewall in System Settings → Network. Follow your organization’s firewall policy."
-        case "software_updates": return "Check System Settings → General → Software Update for available updates."
+        case "os_updates": return "Check System Settings → General → Software Update for available updates."
+        case "auto_updates": return "Review automatic update settings in System Settings → General → Software Update."
         case "gatekeeper": return "Review app security in System Settings → Privacy & Security."
         default: return "Contact IT to review this finding and the required remediation."
         }

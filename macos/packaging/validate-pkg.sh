@@ -29,9 +29,11 @@ COLLECTOR_APP="$PAYLOAD_ROOT/Library/Application Support/Merlin/MerlinCollector.
 LAUNCHER="$PAYLOAD_ROOT/Library/Application Support/Merlin/bin/merlin-launcher"
 RULES="$PAYLOAD_ROOT/Library/Application Support/Merlin/rules/rules.yaml"
 PLIST="$PAYLOAD_ROOT/Library/LaunchDaemons/com.evalops.merlin.plist"
+ENROLLMENT_PLIST="$PAYLOAD_ROOT/Library/LaunchDaemons/com.evalops.merlin.enrollment.plist"
 CONFIGURE="$PAYLOAD_ROOT/usr/local/sbin/merlin-configure"
+UNINSTALLER="$PAYLOAD_ROOT/usr/local/sbin/merlin-uninstall"
 
-for path in "$BIN" "$LAUNCHER" "$RULES" "$PLIST" "$CONFIGURE"; do
+for path in "$BIN" "$LAUNCHER" "$RULES" "$PLIST" "$ENROLLMENT_PLIST" "$CONFIGURE" "$UNINSTALLER"; do
   [ -e "$path" ] || { printf 'required payload path is missing: %s\n' "$path" >&2; exit 65; }
 done
 
@@ -53,8 +55,8 @@ if [ "${MERLIN_REQUIRE_COLLECTOR_PROFILE:-0}" = "1" ]; then
   codesign -d --entitlements :- "$COLLECTOR_APP" 2>/dev/null | grep -q com.apple.developer.endpoint-security.client ||
     { printf '%s\n' 'collector is not signed with the Endpoint Security entitlement' >&2; exit 65; }
 fi
-plutil -lint "$PLIST" >/dev/null
-sh -n "$LAUNCHER" "$CONFIGURE"
+plutil -lint "$PLIST" "$ENROLLMENT_PLIST" >/dev/null
+sh -n "$LAUNCHER" "$CONFIGURE" "$UNINSTALLER"
 
 scripts_dir=$(find "$EXPAND_DIR/expanded" -type d -name Scripts -print | head -1)
 [ -n "$scripts_dir" ] || { printf '%s\n' 'expanded package has no installer scripts' >&2; exit 65; }
