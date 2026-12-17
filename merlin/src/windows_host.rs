@@ -55,7 +55,7 @@ pub(crate) fn hostname() -> anyhow::Result<String> {
         .map_err(|_| anyhow::anyhow!("hostname is not valid Unicode"))
 }
 
-fn wide(value: &str) -> Vec<u16> {
+pub(crate) fn wide(value: &str) -> Vec<u16> {
     std::ffi::OsStr::new(value)
         .encode_wide()
         .chain(std::iter::once(0))
@@ -63,7 +63,7 @@ fn wide(value: &str) -> Vec<u16> {
 }
 
 /// An open registry key, closed on drop.
-struct Key(HKEY);
+pub(crate) struct Key(pub(crate) HKEY);
 
 impl Drop for Key {
     fn drop(&mut self) {
@@ -72,14 +72,14 @@ impl Drop for Key {
     }
 }
 
-enum Opened {
+pub(crate) enum Opened {
     Key(Key),
     Missing,
     Denied,
     Failed,
 }
 
-fn open_key(root: HKEY, path: &str) -> Opened {
+pub(crate) fn open_key(root: HKEY, path: &str) -> Opened {
     let name = wide(path);
     let mut key: HKEY = std::ptr::null_mut();
     // SAFETY: `name` is NUL terminated and outlives the call; `key` is a

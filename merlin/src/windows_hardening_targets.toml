@@ -1,0 +1,923 @@
+# What the Windows hardening collector reads (windows_hardening.rs).
+#
+# Each row names one setting and the rules of the DISA Windows Server 2022 STIG
+# (V2R11, public domain) whose check text reads it. `rules` is provenance: the
+# collector never uses it, and never compares a value with what a rule wants.
+# The server owns what a value means, for which server role.
+#
+# Every row is reported by every Windows server, so one server that stopped
+# reporting a setting cannot be averaged away. A workstation is outside the
+# STIG and reports only what kind of computer it is.
+#
+# Rules left out because one reading here cannot decide them:
+#   WN22-00-000390, -000400  apply only while the SMBv1 feature is installed
+#   WN22-CC-000110, WN22-MS-000140  DISA reads the running state, not the policy
+#   WN22-CC-000280  the size must hold one week of the server's own records
+#   WN22-CC-000530  also needs the permissions of the transcript directory
+#   WN22-UC-000010  needs every interactive user's registry hive
+#   WN22-SO-000130  the wording of a logon banner
+#   WN22-AC-000080, -000090, WN22-SO-000210  Windows gives them only in a file
+#     secedit writes, and this collector writes nothing
+#   WN22-DC-000406  DISA names the policy but not the registry value
+#   WN22-00-000450  needs a person to say which accounts are valid
+schema_version = 1
+
+# HKEY_LOCAL_MACHINE, 64-bit view. `type` is the type DISA's check requires.
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\Personalization'
+value = 'NoLockScreenSlideshow'
+type = "dword"
+rules = ["WN22-CC-000010"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Control\SecurityProviders\Wdigest'
+value = 'UseLogonCredential'
+type = "dword"
+rules = ["WN22-CC-000020"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters'
+value = 'DisableIPSourceRouting'
+type = "dword"
+rules = ["WN22-CC-000030"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\Tcpip\Parameters'
+value = 'DisableIPSourceRouting'
+type = "dword"
+rules = ["WN22-CC-000040"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\Tcpip\Parameters'
+value = 'EnableICMPRedirect'
+type = "dword"
+rules = ["WN22-CC-000050"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\Netbt\Parameters'
+value = 'NoNameReleaseOnDemand'
+type = "dword"
+rules = ["WN22-CC-000060"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\LanmanWorkstation'
+value = 'AllowInsecureGuestAuth'
+type = "dword"
+rules = ["WN22-CC-000070"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\NetworkProvider\HardenedPaths'
+value = '\\*\NETLOGON'
+type = "string"
+rules = ["WN22-CC-000080"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\NetworkProvider\HardenedPaths'
+value = '\\*\SYSVOL'
+type = "string"
+rules = ["WN22-CC-000080"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit'
+value = 'ProcessCreationIncludeCmdLine_Enabled'
+type = "dword"
+rules = ["WN22-CC-000090"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\CredentialsDelegation'
+value = 'AllowProtectedCreds'
+type = "dword"
+rules = ["WN22-CC-000100"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Policies\EarlyLaunch'
+value = 'DriverLoadPolicy'
+type = "dword"
+rules = ["WN22-CC-000130"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\Group Policy\{35378EAC-683F-11D2-A89A-00C04FBBCFA2}'
+value = 'NoGPOListChanges'
+type = "dword"
+rules = ["WN22-CC-000140"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows NT\Printers'
+value = 'DisableWebPnPDownload'
+type = "dword"
+rules = ["WN22-CC-000150"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows NT\Printers'
+value = 'DisableHTTPPrinting'
+type = "dword"
+rules = ["WN22-CC-000160"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\System'
+value = 'DontDisplayNetworkSelectionUI'
+type = "dword"
+rules = ["WN22-CC-000170"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Power\PowerSettings\0e796bdb-100d-47d6-a2d5-f7d2daa51f51'
+value = 'DCSettingIndex'
+type = "dword"
+rules = ["WN22-CC-000180"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Power\PowerSettings\0e796bdb-100d-47d6-a2d5-f7d2daa51f51'
+value = 'ACSettingIndex'
+type = "dword"
+rules = ["WN22-CC-000190"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\AppCompat'
+value = 'DisableInventory'
+type = "dword"
+rules = ["WN22-CC-000200"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\Explorer'
+value = 'NoAutoplayfornonVolume'
+type = "dword"
+rules = ["WN22-CC-000210"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'
+value = 'NoAutorun'
+type = "dword"
+rules = ["WN22-CC-000220"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\policies\Explorer'
+value = 'NoDriveTypeAutoRun'
+type = "dword"
+rules = ["WN22-CC-000230"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\CredUI'
+value = 'EnumerateAdministrators'
+type = "dword"
+rules = ["WN22-CC-000240"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\DataCollection'
+value = 'AllowTelemetry'
+type = "dword"
+rules = ["WN22-CC-000250"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization'
+value = 'DODownloadMode'
+type = "dword"
+rules = ["WN22-CC-000260"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\EventLog\Application'
+value = 'MaxSize'
+type = "dword"
+rules = ["WN22-CC-000270"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\EventLog\System'
+value = 'MaxSize'
+type = "dword"
+rules = ["WN22-CC-000290"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\System'
+value = 'EnableSmartScreen'
+type = "dword"
+rules = ["WN22-CC-000300"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\Explorer'
+value = 'NoDataExecutionPrevention'
+type = "dword"
+rules = ["WN22-CC-000310"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\Explorer'
+value = 'NoHeapTerminationOnCorruption'
+type = "dword"
+rules = ["WN22-CC-000320"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'
+value = 'PreXPSP2ShellProtocolBehavior'
+type = "dword"
+rules = ["WN22-CC-000330"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
+value = 'DisablePasswordSaving'
+type = "dword"
+rules = ["WN22-CC-000340"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
+value = 'fDisableCdm'
+type = "dword"
+rules = ["WN22-CC-000350"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
+value = 'fPromptForPassword'
+type = "dword"
+rules = ["WN22-CC-000360"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
+value = 'fEncryptRPCTraffic'
+type = "dword"
+rules = ["WN22-CC-000370"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
+value = 'MinEncryptionLevel'
+type = "dword"
+rules = ["WN22-CC-000380"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Internet Explorer\Feeds'
+value = 'DisableEnclosureDownload'
+type = "dword"
+rules = ["WN22-CC-000390"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Internet Explorer\Feeds'
+value = 'AllowBasicAuthInClear'
+type = "dword"
+rules = ["WN22-CC-000400"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\Windows Search'
+value = 'AllowIndexingEncryptedStoresOrItems'
+type = "dword"
+rules = ["WN22-CC-000410"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\Installer'
+value = 'EnableUserControl'
+type = "dword"
+rules = ["WN22-CC-000420"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\Installer'
+value = 'AlwaysInstallElevated'
+type = "dword"
+rules = ["WN22-CC-000430"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\Installer'
+value = 'SafeForScripting'
+type = "dword"
+rules = ["WN22-CC-000440"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+value = 'DisableAutomaticRestartSignOn'
+type = "dword"
+rules = ["WN22-CC-000450"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging'
+value = 'EnableScriptBlockLogging'
+type = "dword"
+rules = ["WN22-CC-000460"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\WinRM\Client'
+value = 'AllowBasic'
+type = "dword"
+rules = ["WN22-CC-000470"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\WinRM\Client'
+value = 'AllowUnencryptedTraffic'
+type = "dword"
+rules = ["WN22-CC-000480"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\WinRM\Client'
+value = 'AllowDigest'
+type = "dword"
+rules = ["WN22-CC-000490"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\WinRM\Service'
+value = 'AllowBasic'
+type = "dword"
+rules = ["WN22-CC-000500"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\WinRM\Service'
+value = 'AllowUnencryptedTraffic'
+type = "dword"
+rules = ["WN22-CC-000510"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\WinRM\Service'
+value = 'DisableRunAs'
+type = "dword"
+rules = ["WN22-CC-000520"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\NTDS\Parameters'
+value = 'LDAPServerIntegrity'
+type = "dword"
+rules = ["WN22-DC-000320"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\Netlogon\Parameters'
+value = 'RefusePasswordChange'
+type = "dword"
+rules = ["WN22-DC-000330"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+value = 'LocalAccountTokenFilterPolicy'
+type = "dword"
+rules = ["WN22-MS-000020"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows\System'
+value = 'EnumerateLocalUsers'
+type = "dword"
+rules = ["WN22-MS-000030"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Windows NT\Rpc'
+value = 'RestrictRemoteClients'
+type = "dword"
+rules = ["WN22-MS-000040"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+value = 'CachedLogonsCount'
+type = "string"
+rules = ["WN22-MS-000050"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Control\Lsa'
+value = 'RestrictRemoteSAM'
+type = "string"
+rules = ["WN22-MS-000060"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Control\Lsa'
+value = 'LimitBlankPasswordUse'
+type = "dword"
+rules = ["WN22-SO-000020"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Control\Lsa'
+value = 'SCENoApplyLegacyAuditPolicy'
+type = "dword"
+rules = ["WN22-SO-000050"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\Netlogon\Parameters'
+value = 'RequireSignOrSeal'
+type = "dword"
+rules = ["WN22-SO-000060"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\Netlogon\Parameters'
+value = 'SealSecureChannel'
+type = "dword"
+rules = ["WN22-SO-000070"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\Netlogon\Parameters'
+value = 'SignSecureChannel'
+type = "dword"
+rules = ["WN22-SO-000080"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\Netlogon\Parameters'
+value = 'DisablePasswordChange'
+type = "dword"
+rules = ["WN22-SO-000090"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\Netlogon\Parameters'
+value = 'MaximumPasswordAge'
+type = "dword"
+rules = ["WN22-SO-000100"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\Netlogon\Parameters'
+value = 'RequireStrongKey'
+type = "dword"
+rules = ["WN22-SO-000110"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+value = 'InactivityTimeoutSecs'
+type = "dword"
+rules = ["WN22-SO-000120"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+value = 'scremoveoption'
+type = "string"
+rules = ["WN22-SO-000150"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters'
+value = 'RequireSecuritySignature'
+type = "dword"
+rules = ["WN22-SO-000160"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters'
+value = 'EnableSecuritySignature'
+type = "dword"
+rules = ["WN22-SO-000170"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters'
+value = 'EnablePlainTextPassword'
+type = "dword"
+rules = ["WN22-SO-000180"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\LanManServer\Parameters'
+value = 'RequireSecuritySignature'
+type = "dword"
+rules = ["WN22-SO-000190"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\LanManServer\Parameters'
+value = 'EnableSecuritySignature'
+type = "dword"
+rules = ["WN22-SO-000200"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Control\Lsa'
+value = 'RestrictAnonymousSAM'
+type = "dword"
+rules = ["WN22-SO-000220"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Control\Lsa'
+value = 'RestrictAnonymous'
+type = "dword"
+rules = ["WN22-SO-000230"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Control\Lsa'
+value = 'EveryoneIncludesAnonymous'
+type = "dword"
+rules = ["WN22-SO-000240"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\LanManServer\Parameters'
+value = 'RestrictNullSessAccess'
+type = "dword"
+rules = ["WN22-SO-000250"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Control\LSA'
+value = 'UseMachineId'
+type = "dword"
+rules = ["WN22-SO-000260"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Control\LSA\MSV1_0'
+value = 'allownullsessionfallback'
+type = "dword"
+rules = ["WN22-SO-000270"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Control\LSA\pku2u'
+value = 'AllowOnlineID'
+type = "dword"
+rules = ["WN22-SO-000280"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Kerberos\Parameters'
+value = 'SupportedEncryptionTypes'
+type = "dword"
+rules = ["WN22-SO-000290"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Control\Lsa'
+value = 'NoLMHash'
+type = "dword"
+rules = ["WN22-SO-000300"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Control\Lsa'
+value = 'LmCompatibilityLevel'
+type = "dword"
+rules = ["WN22-SO-000310"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Services\LDAP'
+value = 'LDAPClientIntegrity'
+type = "dword"
+rules = ["WN22-SO-000320"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0'
+value = 'NTLMMinClientSec'
+type = "dword"
+rules = ["WN22-SO-000330"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0'
+value = 'NTLMMinServerSec'
+type = "dword"
+rules = ["WN22-SO-000340"]
+
+[[registry]]
+path = 'SOFTWARE\Policies\Microsoft\Cryptography'
+value = 'ForceKeyProtection'
+type = "dword"
+rules = ["WN22-SO-000350"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Control\Lsa\FIPSAlgorithmPolicy'
+value = 'Enabled'
+type = "dword"
+rules = ["WN22-SO-000360"]
+
+[[registry]]
+path = 'SYSTEM\CurrentControlSet\Control\Session Manager'
+value = 'ProtectionMode'
+type = "dword"
+rules = ["WN22-SO-000370"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+value = 'FilterAdministratorToken'
+type = "dword"
+rules = ["WN22-SO-000380"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+value = 'EnableUIADesktopToggle'
+type = "dword"
+rules = ["WN22-SO-000390"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+value = 'ConsentPromptBehaviorAdmin'
+type = "dword"
+rules = ["WN22-SO-000400"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+value = 'ConsentPromptBehaviorUser'
+type = "dword"
+rules = ["WN22-SO-000410"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+value = 'EnableInstallerDetection'
+type = "dword"
+rules = ["WN22-SO-000420"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+value = 'EnableSecureUIAPaths'
+type = "dword"
+rules = ["WN22-SO-000430"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+value = 'EnableLUA'
+type = "dword"
+rules = ["WN22-SO-000440"]
+
+[[registry]]
+path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+value = 'EnableVirtualization'
+type = "dword"
+rules = ["WN22-SO-000450"]
+
+[[audit_policy]]
+subcategory = "Credential Validation"
+guid = "0cce923f-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000070", "WN22-AU-000080"]
+
+[[audit_policy]]
+subcategory = "Other Account Management Events"
+guid = "0cce923a-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000090"]
+
+[[audit_policy]]
+subcategory = "Security Group Management"
+guid = "0cce9237-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000100"]
+
+[[audit_policy]]
+subcategory = "User Account Management"
+guid = "0cce9235-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000110", "WN22-AU-000120"]
+
+[[audit_policy]]
+subcategory = "Plug and Play Events"
+guid = "0cce9248-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000130"]
+
+[[audit_policy]]
+subcategory = "Process Creation"
+guid = "0cce922b-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000140"]
+
+[[audit_policy]]
+subcategory = "Account Lockout"
+guid = "0cce9217-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000160"]
+
+[[audit_policy]]
+subcategory = "Group Membership"
+guid = "0cce9249-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000170"]
+
+[[audit_policy]]
+subcategory = "Logoff"
+guid = "0cce9216-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000180"]
+
+[[audit_policy]]
+subcategory = "Logon"
+guid = "0cce9215-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000190", "WN22-AU-000200"]
+
+[[audit_policy]]
+subcategory = "Special Logon"
+guid = "0cce921b-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000210"]
+
+[[audit_policy]]
+subcategory = "Other Object Access Events"
+guid = "0cce9227-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000220", "WN22-AU-000230"]
+
+[[audit_policy]]
+subcategory = "Removable Storage"
+guid = "0cce9245-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000240", "WN22-AU-000250"]
+
+[[audit_policy]]
+subcategory = "Audit Policy Change"
+guid = "0cce922f-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000260", "WN22-AU-000270"]
+
+[[audit_policy]]
+subcategory = "Authentication Policy Change"
+guid = "0cce9230-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000280"]
+
+[[audit_policy]]
+subcategory = "Authorization Policy Change"
+guid = "0cce9231-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000290"]
+
+[[audit_policy]]
+subcategory = "Sensitive Privilege Use"
+guid = "0cce9228-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000300", "WN22-AU-000310", "WN22-AU-000587", "WN22-AU-000588"]
+
+[[audit_policy]]
+subcategory = "IPsec Driver"
+guid = "0cce9213-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000320", "WN22-AU-000330"]
+
+[[audit_policy]]
+subcategory = "Other System Events"
+guid = "0cce9214-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000340", "WN22-AU-000350"]
+
+[[audit_policy]]
+subcategory = "Security State Change"
+guid = "0cce9210-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000360"]
+
+[[audit_policy]]
+subcategory = "Security System Extension"
+guid = "0cce9211-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000370"]
+
+[[audit_policy]]
+subcategory = "System Integrity"
+guid = "0cce9212-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000380", "WN22-AU-000390"]
+
+[[audit_policy]]
+subcategory = "Computer Account Management"
+guid = "0cce9236-69ae-11d9-bed3-505054503030"
+rules = ["WN22-DC-000230"]
+
+[[audit_policy]]
+subcategory = "Directory Service Access"
+guid = "0cce923b-69ae-11d9-bed3-505054503030"
+rules = ["WN22-DC-000240", "WN22-DC-000250"]
+
+[[audit_policy]]
+subcategory = "Directory Service Changes"
+guid = "0cce923c-69ae-11d9-bed3-505054503030"
+rules = ["WN22-DC-000260"]
+
+[[audit_policy]]
+subcategory = "Handle Manipulation"
+guid = "0cce9223-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000583"]
+
+[[audit_policy]]
+subcategory = "Registry"
+guid = "0cce921e-69ae-11d9-bed3-505054503030"
+rules = ["WN22-AU-000585", "WN22-AU-000586"]
+
+[[user_right]]
+name = "SeNetworkLogonRight"
+rules = ["WN22-DC-000340", "WN22-MS-000070"]
+
+[[user_right]]
+name = "SeMachineAccountPrivilege"
+rules = ["WN22-DC-000350"]
+
+[[user_right]]
+name = "SeRemoteInteractiveLogonRight"
+rules = ["WN22-DC-000360"]
+
+[[user_right]]
+name = "SeDenyNetworkLogonRight"
+rules = ["WN22-DC-000370", "WN22-MS-000080"]
+
+[[user_right]]
+name = "SeDenyBatchLogonRight"
+rules = ["WN22-DC-000380", "WN22-MS-000090"]
+
+[[user_right]]
+name = "SeDenyServiceLogonRight"
+rules = ["WN22-DC-000390", "WN22-MS-000100"]
+
+[[user_right]]
+name = "SeDenyInteractiveLogonRight"
+rules = ["WN22-DC-000400", "WN22-MS-000110"]
+
+[[user_right]]
+name = "SeDenyRemoteInteractiveLogonRight"
+rules = ["WN22-DC-000410", "WN22-MS-000120"]
+
+[[user_right]]
+name = "SeEnableDelegationPrivilege"
+rules = ["WN22-DC-000420", "WN22-MS-000130"]
+
+[[user_right]]
+name = "SeTrustedCredManAccessPrivilege"
+rules = ["WN22-UR-000010"]
+
+[[user_right]]
+name = "SeTcbPrivilege"
+rules = ["WN22-UR-000020"]
+
+[[user_right]]
+name = "SeInteractiveLogonRight"
+rules = ["WN22-UR-000030"]
+
+[[user_right]]
+name = "SeBackupPrivilege"
+rules = ["WN22-UR-000040"]
+
+[[user_right]]
+name = "SeCreatePagefilePrivilege"
+rules = ["WN22-UR-000050"]
+
+[[user_right]]
+name = "SeCreateTokenPrivilege"
+rules = ["WN22-UR-000060"]
+
+[[user_right]]
+name = "SeCreateGlobalPrivilege"
+rules = ["WN22-UR-000070"]
+
+[[user_right]]
+name = "SeCreatePermanentPrivilege"
+rules = ["WN22-UR-000080"]
+
+[[user_right]]
+name = "SeCreateSymbolicLinkPrivilege"
+rules = ["WN22-UR-000090"]
+
+[[user_right]]
+name = "SeDebugPrivilege"
+rules = ["WN22-UR-000100"]
+
+[[user_right]]
+name = "SeRemoteShutdownPrivilege"
+rules = ["WN22-UR-000110"]
+
+[[user_right]]
+name = "SeAuditPrivilege"
+rules = ["WN22-UR-000120"]
+
+[[user_right]]
+name = "SeImpersonatePrivilege"
+rules = ["WN22-UR-000130"]
+
+[[user_right]]
+name = "SeIncreaseBasePriorityPrivilege"
+rules = ["WN22-UR-000140"]
+
+[[user_right]]
+name = "SeLoadDriverPrivilege"
+rules = ["WN22-UR-000150"]
+
+[[user_right]]
+name = "SeLockMemoryPrivilege"
+rules = ["WN22-UR-000160"]
+
+[[user_right]]
+name = "SeSecurityPrivilege"
+rules = ["WN22-UR-000170"]
+
+[[user_right]]
+name = "SeSystemEnvironmentPrivilege"
+rules = ["WN22-UR-000180"]
+
+[[user_right]]
+name = "SeManageVolumePrivilege"
+rules = ["WN22-UR-000190"]
+
+[[user_right]]
+name = "SeProfileSingleProcessPrivilege"
+rules = ["WN22-UR-000200"]
+
+[[user_right]]
+name = "SeRestorePrivilege"
+rules = ["WN22-UR-000210"]
+
+[[user_right]]
+name = "SeTakeOwnershipPrivilege"
+rules = ["WN22-UR-000220"]
+
+# The account policy Windows enforces on this server: its own on a member
+# server, the domain's on a domain controller. Kerberos rows have a value only
+# on a domain controller. 0 keeps its policy-editor meaning: "until an
+# administrator unlocks" for lockout duration, "never" for password age.
+[[account_policy]]
+name = "lockout_duration_minutes"
+rules = ["WN22-AC-000010"]
+
+[[account_policy]]
+name = "lockout_threshold"
+rules = ["WN22-AC-000020"]
+
+[[account_policy]]
+name = "lockout_reset_minutes"
+rules = ["WN22-AC-000030"]
+
+[[account_policy]]
+name = "password_history"
+rules = ["WN22-AC-000040"]
+
+[[account_policy]]
+name = "maximum_password_age_days"
+rules = ["WN22-AC-000050"]
+
+[[account_policy]]
+name = "minimum_password_age_days"
+rules = ["WN22-AC-000060"]
+
+[[account_policy]]
+name = "minimum_password_length"
+rules = ["WN22-AC-000070"]
+
+[[account_policy]]
+name = "kerberos_enforce_logon_restrictions"
+rules = ["WN22-DC-000020"]
+
+[[account_policy]]
+name = "kerberos_service_ticket_minutes"
+rules = ["WN22-DC-000030"]
+
+[[account_policy]]
+name = "kerberos_user_ticket_hours"
+rules = ["WN22-DC-000040"]
+
+[[account_policy]]
+name = "kerberos_renewal_days"
+rules = ["WN22-DC-000050"]
+
+[[account_policy]]
+name = "kerberos_clock_skew_minutes"
+rules = ["WN22-DC-000060"]
+
+# The two built-in accounts, found by their fixed relative id. Only whether
+# each is enabled and still has its default name is reported, never the name.
+[[builtin_account]]
+name = "administrator"
+fields = ["name_state"]
+rules = ["WN22-SO-000030"]
+
+[[builtin_account]]
+name = "guest"
+fields = ["account_state", "name_state"]
+rules = ["WN22-SO-000010", "WN22-SO-000040"]

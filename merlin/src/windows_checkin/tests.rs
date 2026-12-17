@@ -58,6 +58,7 @@ fn check_in(host: &str) -> CheckIn<'_> {
         host,
         Inventory::new(WindowsDiscovery::default(), at),
         posture(),
+        None,
     )
 }
 
@@ -139,6 +140,10 @@ fn the_check_in_posts_the_inventory_only_report_and_bounds_the_interval() {
     );
     assert_eq!(body["health"], serde_json::json!({"drop_rate": 0.0}));
     assert_eq!(body["posture"]["schema_version"], 2);
+    assert!(
+        body.get("hardening").is_none(),
+        "settings that did not read in time are left out, not sent empty"
+    );
     let inventory = &body["inventory"];
     assert_eq!(inventory["collected_at"], "1760400000.123");
     assert_eq!(inventory["collection_source"], "windows-agent");

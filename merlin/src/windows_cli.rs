@@ -2,7 +2,7 @@
 //! installer schedules: `merlin --config <path>` checks in now and then on
 //! the server's interval; `--once` checks in once; `--check-config`
 //! validates the configuration without checking in or printing secrets.
-//! `discover` and `posture` print what it would report.
+//! `discover`, `posture` and `hardening` print what it would report.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -12,6 +12,7 @@ use clap::{Parser, Subcommand};
 
 use crate::windows_checkin::{self, CheckIn, Config, Inventory, SchannelTransport};
 use crate::windows_discovery::{self, ContainedFs, DiscoveryRoots, HandleFs, valid_workspace_root};
+use crate::windows_hardening::{self, HardeningSnapshot};
 use crate::{windows_host, windows_posture, windows_wsl};
 
 #[derive(Parser)]
@@ -48,6 +49,9 @@ enum Cmd {
     /// Print this computer's security settings (posture schema version 2)
     /// as JSON: pass, finding or unavailable per check, with evidence hashes.
     Posture,
+    /// Print the server settings the Windows Server STIG checks read, as
+    /// JSON. A workstation prints only what kind of computer it is.
+    Hardening,
 }
 
 fn default_config_path() -> PathBuf {
@@ -85,6 +89,12 @@ fn discover(workspaces: Vec<PathBuf>) -> windows_discovery::WindowsDiscovery {
     found
 }
 
+fn hardening() -> Option<HardeningSnapshot> {
+    windows_hardening::collect_within(windows_hardening::COLLECTION_TIMEOUT, || {
+        windows_hardening::collect(&windows_host::WindowsHost, SystemTime::now())
+    })
+}
+
 pub(crate) fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.cmd {
@@ -103,6 +113,11 @@ pub(crate) fn main() -> Result<()> {
         Some(Cmd::Posture) => {
             let posture = windows_posture::collect(&windows_host::WindowsHost, SystemTime::now());
             println!("{}", serde_json::to_string_pretty(&posture)?);
+            Ok(())
+        }
+        Some(Cmd::Hardening) => {
+            let hardening = hardening().context("read the server settings in time")?;
+            println!("{}", serde_json::to_string_pretty(&hardening)?);
             Ok(())
         }
         None => {
@@ -142,7 +157,7 @@ fn run(config: &Config, once: bool) -> Result<()> {
             crate::ai_discovery::add_coverage(&mut inventory.ai_location_coverage, entry);
         }
         let posture = windows_posture::collect(&windows_host::WindowsHost, SystemTime::now());
-        let check_in = CheckIn::new(&host, inventory, posture);
+        let check_in = CheckIn::new(&host, inventory, posture, hardening());
         let result = windows_checkin::post_check_in(&transport, config, &check_in);
         if once {
             return result.map(|_| ());

@@ -81,6 +81,10 @@ mod windows_checkin;
 mod windows_cli;
 #[cfg(any(windows, test))]
 mod windows_discovery;
+#[cfg(any(windows, test))]
+mod windows_hardening;
+#[cfg(windows)]
+mod windows_hardening_host;
 #[cfg(windows)]
 mod windows_host;
 #[cfg(any(windows, test))]
