@@ -6,7 +6,7 @@ set -eu
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
 
-BASE_DIR=/Library/Application Support/Merlin
+BASE_DIR="/Library/Application Support/Merlin"
 CONFIG_PATH=$BASE_DIR/config.plist
 LAUNCHD_PLIST=/Library/LaunchDaemons/com.evalops.merlin.plist
 LABEL=com.evalops.merlin
@@ -44,7 +44,6 @@ case "$command" in
     trap - EXIT HUP INT TERM
     bootout
     launchctl bootstrap system "$LAUNCHD_PLIST"
-    launchctl kickstart -k "system/$LABEL"
     printf '%s\n' 'Deixic Endpoint configuration installed and service started.'
     ;;
   install-stdin)
@@ -96,7 +95,6 @@ case "$command" in
     "$LAUNCHER" --validate-config >/dev/null
     bootout
     launchctl bootstrap system "$LAUNCHD_PLIST"
-    launchctl kickstart -k "system/$LABEL"
     ;;
   stop)
     [ "$#" -eq 1 ] || usage

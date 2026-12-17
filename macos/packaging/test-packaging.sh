@@ -6,14 +6,32 @@ TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/merlin-packaging-test.XXXXXX")
 trap 'rm -rf "$TEMP_DIR"' EXIT HUP INT TERM
 
 plutil -lint "$SCRIPT_DIR/com.evalops.merlin.plist" "$SCRIPT_DIR/com.evalops.merlin.enrollment.plist" "$SCRIPT_DIR/config.example.plist" >/dev/null
-sh -n \
-  "$SCRIPT_DIR/build-pkg.sh" \
-  "$SCRIPT_DIR/validate-pkg.sh" \
-  "$SCRIPT_DIR/merlin-launcher.sh" \
-  "$SCRIPT_DIR/merlin-configure.sh" \
-  "$SCRIPT_DIR/scripts/preinstall" \
-  "$SCRIPT_DIR/scripts/postinstall" \
-  "$SCRIPT_DIR/uninstall.sh"
+# Exercise fresh installation and upgrade without touching system paths.
+# Stub the privileged tools and reject writes into the protected app.
+fixture="$TEMP_DIR/Library/Application Support/Merlin"
+mkdir -p "$fixture/bin"
+ln -s /usr/bin/true "$fixture/bin/merlin-launcher"
+sed -e 's|/Library/|$TEMP_DIR/Library/|g' \
+    -e 's|/usr/bin/stat|mock_stat|g' -e 's|/usr/sbin/chown|mock_mode|g' \
+    -e 's|/bin/chmod|mock_mode|g' -e 's|/bin/launchctl|mock_launchctl|g' \
+    "$SCRIPT_DIR/scripts/postinstall" > "$TEMP_DIR/postinstall"
+mock_stat() { echo root:wheel:755; }
+mock_mode() {
+  case "$*" in *MerlinCollector.app*|*bin/merlin-macos*) exit 1 ;; esac
+}
+mock_launchctl() {
+  [ "$1" = bootstrap ] && [ "$2" = system ] || exit 1
+  basename "$3"
+}
+( . "$TEMP_DIR/postinstall" ) > "$TEMP_DIR/jobs"
+[ "$(cat "$TEMP_DIR/jobs")" = com.evalops.merlin.enrollment.plist ]
+touch "$fixture/config.plist"
+( . "$TEMP_DIR/postinstall" ) > "$TEMP_DIR/jobs"
+[ "$(cat "$TEMP_DIR/jobs")" = "com.evalops.merlin.enrollment.plist
+com.evalops.merlin.plist" ]
+for job in "$SCRIPT_DIR"/com.evalops.merlin*.plist; do
+  [ "$(plutil -extract RunAtLoad raw "$job")" = true ]
+done
 
 cp "$SCRIPT_DIR/config.example.plist" "$TEMP_DIR/config.plist"
 plutil -replace DeviceToken -string "$(printf 'b%.0s' $(jot 64 1))" "$TEMP_DIR/config.plist"
@@ -40,7 +58,9 @@ done
 plutil -lint "$SCRIPT_DIR/EndpointApp.Info.plist" "$SCRIPT_DIR/EndpointApp.component.plist" "$SCRIPT_DIR/Collector.Info.plist" >/dev/null
 plutil -lint "$SCRIPT_DIR/mdm/deixic-endpoint.mobileconfig" "$SCRIPT_DIR/mdm/deixic-endpoint-network-filter.mobileconfig" >/dev/null
 [ "$(plutil -extract CFBundleIdentifier raw "$SCRIPT_DIR/Collector.Info.plist")" = com.evalops.merlin.collector ]
-sh -n "$SCRIPT_DIR/build-app.sh" "$SCRIPT_DIR/validate-release-config.sh"
+for script in "$SCRIPT_DIR"/*.sh "$SCRIPT_DIR"/scripts/*; do
+  case "$(head -1 "$script")" in *bash*) bash -n "$script" ;; *) sh -n "$script" ;; esac
+done
 bash -n "$SCRIPT_DIR/build-appcast.sh" "$SCRIPT_DIR/test-update-signing.sh"
 bash "$SCRIPT_DIR/test-update-signing.sh"
 python3 "$SCRIPT_DIR/../../packaging/test-protected-notarization.py"
