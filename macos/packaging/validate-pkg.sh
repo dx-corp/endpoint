@@ -64,11 +64,20 @@ if [ "${MERLIN_REQUIRE_COLLECTOR_PROFILE:-0}" = "1" ]; then
     { printf '%s\n' 'collector is not signed with the Endpoint Security entitlement' >&2; exit 65; }
 fi
 plutil -lint "$PLIST" "$ENROLLMENT_PLIST" >/dev/null
-sh -n "$LAUNCHER" "$CONFIGURE" "$UNINSTALLER"
 
 scripts_dir=$(find "$EXPAND_DIR/expanded" -type d -name Scripts -print | head -1)
 [ -n "$scripts_dir" ] || { printf '%s\n' 'expanded package has no installer scripts' >&2; exit 65; }
-sh -n "$scripts_dir/preinstall" "$scripts_dir/postinstall"
+for script in "$LAUNCHER" "$CONFIGURE" "$UNINSTALLER" "$scripts_dir/preinstall" "$scripts_dir/postinstall"; do
+  sh -n "$script"
+done
+# An unquoted assignment with a space parses as a command and passes sh -n.
+# Check the actual payload without executing code from the package.
+for script in "$CONFIGURE" "$scripts_dir/postinstall"; do
+  grep -Fxq 'BASE_DIR="/Library/Application Support/Merlin"' "$script" || {
+    printf 'Incorrect Application Support path in %s\n' "$script" >&2
+    exit 65
+  }
+done
 
 if pkgutil --check-signature "$PACKAGE" >/dev/null 2>&1; then
   pkgutil --check-signature "$PACKAGE"
