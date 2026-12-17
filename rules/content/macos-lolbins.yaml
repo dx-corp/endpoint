@@ -1,6 +1,7 @@
 # macOS LOLBin / shell-downloader content pack (idea survey #3, macOS half).
 #
-# All rules are `action: log` — detection content, not prevention. Promote a
+# The macOS package installs this file as its starting rules, so every rule here
+# must be `action: log`: detection content, not prevention. Promote a
 # rule to kill only after watching its noise level in the spool (and mind
 # the Santa precedence: a sha256/cdhash rule outranks these tier-0 rules).
 #
@@ -77,27 +78,3 @@ rules:
       cmdline_contains: "--help"
     action: log
     note: "crontab -e persistence edit; the not: keeps help/usage invocations quiet (demo of not: veto)"
-
-  - name: susp-inspect-tmp-exec
-    match:
-      path_prefix: /private/tmp/
-    action: suspend
-    note: >
-      FIRST STAGE of the suspend demo: SIGSTOP any exec from /tmp at
-      notification time — the process freezes (ps shows state T) while
-      the engine does a second, fully-enriched evaluation. Quasi-
-      blocking, not prevention: kqueue latency and the posix_spawn race
-      still apply, but the process gets ~zero useful runtime.
-
-  - name: kill-unsigned-tmp-exec
-    match_all:
-      path_prefix: /private/tmp/
-      unsigned: true
-      is_platform_binary: false
-    action: kill
-    note: >
-      SECOND STAGE: on the frozen process, unsigned/adhoc AND
-      non-platform → SIGKILL (kill event with via_suspend: true).
-      Signed non-Apple tools and Apple binaries are resumed
-      (suspend_released on the exec event). Pair with
-      susp-inspect-tmp-exec; alone it is a plain reactive kill.

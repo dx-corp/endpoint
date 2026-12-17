@@ -1,0 +1,30 @@
+# Demo of the suspend-then-kill flow on macOS. Never installed by a package.
+#
+# It freezes EVERY program started from /tmp and kills the unsigned ones, which
+# stops compilers, test runners and agents. Use a disposable Mac:
+#
+#   sudo ./.build/release/MerlinMacOS run --rules ../rules/suspend-demo.yaml
+rules:
+  - name: susp-inspect-tmp-exec
+    match:
+      path_prefix: /private/tmp/
+    action: suspend
+    note: >
+      FIRST STAGE of the suspend demo: SIGSTOP any exec from /tmp at
+      notification time — the process freezes (ps shows state T) while
+      the engine does a second, fully-enriched evaluation. Quasi-
+      blocking, not prevention: kqueue latency and the posix_spawn race
+      still apply, but the process gets ~zero useful runtime.
+
+  - name: kill-unsigned-tmp-exec
+    match_all:
+      path_prefix: /private/tmp/
+      unsigned: true
+      is_platform_binary: false
+    action: kill
+    note: >
+      SECOND STAGE: on the frozen process, unsigned/adhoc AND
+      non-platform → SIGKILL (kill event with via_suspend: true).
+      Signed non-Apple tools and Apple binaries are resumed
+      (suspend_released on the exec event). Pair with
+      susp-inspect-tmp-exec; alone it is a plain reactive kill.

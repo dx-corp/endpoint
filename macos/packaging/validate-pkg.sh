@@ -37,6 +37,14 @@ for path in "$BIN" "$LAUNCHER" "$RULES" "$PLIST" "$ENROLLMENT_PLIST" "$CONFIGURE
   [ -e "$path" ] || { printf 'required payload path is missing: %s\n' "$path" >&2; exit 65; }
 done
 
+# A new install runs these rules until its workspace policy arrives, so they may
+# record activity but never stop, freeze or block a program.
+if ! grep -Eq '^[[:space:]]*action:[[:space:]]*log[[:space:]]*$' "$RULES" ||
+  grep -E '^[[:space:]]*(-[[:space:]]+)?action:' "$RULES" | grep -Evq 'action:[[:space:]]*log[[:space:]]*$'; then
+  printf '%s\n' 'packaged rules must all be action: log' >&2
+  exit 65
+fi
+
 APP="$PAYLOAD_ROOT/Applications/Deixic Endpoint.app"
 [ -x "$APP/Contents/MacOS/MerlinEndpointApp" ] || { printf '%s\n' 'GUI payload missing' >&2; exit 65; }
 [ "$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")" = com.merlin.agent ]
