@@ -23,12 +23,21 @@ enum HostIdentity {
     }()
 }
 
-/// Process-local ordering is evidence correlation, not a completeness claim.
-/// Providers remain fail-open and may drop telemetry under pressure.
-private final class EventSequence: @unchecked Sendable {
+/// Ordering is evidence correlation, not a completeness claim. Providers
+/// remain fail-open and may drop telemetry under pressure.
+///
+/// The sync service refuses a (boot, source) stream whose numbers repeat or go
+/// backwards. `SpoolWriter` therefore takes a number as it writes each event,
+/// and counting starts at the current time in microseconds so an agent
+/// restarted within one boot continues above what it already sent.
+final class EventSequence: @unchecked Sendable {
     static let shared = EventSequence()
     private let lock = NSLock()
-    private var value: UInt64 = 1
+    private var value: UInt64
+
+    init(startingAt now: Double = nowTs()) {
+        value = max(1, UInt64(max(0, now) * 1_000_000))
+    }
 
     func next() -> UInt64 {
         lock.lock()
@@ -57,7 +66,8 @@ struct SpoolEvent: Encodable, Sendable {
     let kind: EventKind
     var ts: Double = nowTs()
     var source: String? = "macos"
-    var sourceSeq: UInt64? = EventSequence.shared.next()
+    /// Assigned by `SpoolWriter` when the event is written.
+    var sourceSeq: UInt64? = nil
     var spooledTs: Double? = nil
     var schemaVersion: UInt32 = 1
     var bootId: String? = HostIdentity.bootID

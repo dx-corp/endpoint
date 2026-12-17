@@ -632,6 +632,44 @@ extension SyncTests {
         #expect(calls == 3)
     }
 
+    @Test("a permanent refusal is set aside and the next segment uploads", arguments: [
+        (400, ""), (422, ""), (409, "{\"error\":\"telemetry sequence replay\"}"),
+    ])
+    func permanentRefusal(status: Int, body: String) async throws {
+        MockURLProtocol.reset()
+        var calls = 0
+        MockURLProtocol.handler = { _ in
+            calls += 1
+            return calls == 1 ? (status, [:], Data(body.utf8)) : (202, [:], Data())
+        }
+        let (dir, live) = try tempSpool()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let refused = try makeSegment(live: live, ts: "20260802-101012")
+        let next = try makeSegment(live: live, ts: "20260802-101013")
+        let client = makeClient(spoolPath: live, rulesPath: dir + "/rules.yaml", rulesBox: RulesBox(Rules()), hash: "")
+        await client.uploadNextSegment()
+        let reason = status == 409 ? "replay" : "rejected"
+        let aside = dir + "/quarantine/\(reason)/" + (refused as NSString).lastPathComponent
+        #expect(FileManager.default.fileExists(atPath: aside))
+        #expect(client.pendingSegments() == [next])
+        await client.uploadNextSegment()
+        #expect(client.pendingSegments().isEmpty)
+    }
+
+    @Test("a 409 that re-enrollment can clear keeps the segment")
+    func reenrollmentKeepsSegment() async throws {
+        MockURLProtocol.reset()
+        MockURLProtocol.handler = { _ in
+            (409, [:], Data("{\"error\":\"device re-enrollment required before telemetry upload\"}".utf8))
+        }
+        let (dir, live) = try tempSpool()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let seg = try makeSegment(live: live, ts: "20260802-101012")
+        let client = makeClient(spoolPath: live, rulesPath: dir + "/rules.yaml", rulesBox: RulesBox(Rules()), hash: "")
+        await client.uploadNextSegment()
+        #expect(client.pendingSegments() == [seg])
+    }
+
     @Test("pendingSegments ignores the live file and non-segment files")
     func dirWatching() async throws {
         let (dir, live) = try tempSpool()

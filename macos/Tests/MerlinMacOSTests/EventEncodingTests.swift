@@ -171,6 +171,7 @@ struct EventEncodingTests {
     func healthEvent() throws {
         let e = SpoolEvent(
             kind: .health,
+            sourceSeq: 7,
             healthStatus: "ok",
             healthCapabilities: ["kqueue", "bounded_spool"],
             healthEventsAttempted: 12,
@@ -183,7 +184,7 @@ struct EventEncodingTests {
         )
         let d = try encodeToDict(e)
         #expect(d["schema_version"] as? Int == 1)
-        #expect(d["event_id"] as? String != nil)
+        #expect(d["event_id"] as? String == "\(d["boot_id"] as? String ?? ""):7")
         #expect(d["capabilities"] as? [String] == ["kqueue", "bounded_spool"])
         #expect(d["events_dropped"] as? Int == 0)
         #expect(d["drop_rate"] as? Double == 0)
@@ -218,6 +219,37 @@ struct SpoolTests {
         let lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n")
         #expect(lines.count == 2)
         #expect(lines[0].contains("\"old\""))
+    }
+
+    @Test("concurrent writers still number events in file order, with no repeats")
+    func sequenceFollowsFileOrder() throws {
+        let path = NSTemporaryDirectory() + "merlin-spool-test-\(UUID().uuidString).jsonl"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let spool = try SpoolWriter(path: path)
+        DispatchQueue.concurrentPerform(iterations: 400) { i in
+            // Built before the write, as every provider does.
+            let event = SpoolEvent(kind: .exit, pid: Int32(i))
+            if i % 3 == 0 { usleep(200) }
+            spool.write(event)
+        }
+        let lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n")
+        #expect(lines.count == 400)
+        var last: UInt64 = 0
+        for line in lines {
+            let event = try #require(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+            let seq = try #require(event["source_seq"] as? NSNumber).uint64Value
+            #expect(seq > last)
+            #expect(event["event_id"] as? String == "\(event["boot_id"] as? String ?? ""):\(seq)")
+            last = seq
+        }
+    }
+
+    @Test("an agent restarted in the same boot numbers above what it already sent")
+    func sequenceSurvivesRestart() {
+        let first = EventSequence(startingAt: 1_800_000_000)
+        var sent: UInt64 = 0
+        for _ in 0..<10_000 { sent = first.next() }
+        #expect(EventSequence(startingAt: 1_800_000_001).next() > sent)
     }
 
     @Test("spool rejects symlink paths")

@@ -251,6 +251,9 @@ fn signals_for(object: &Map<String, Value>) -> Vec<&'static str> {
     signals
 }
 
+/// Stream for an event whose producer named no source.
+const UNNAMED_SOURCE: &str = "linux-unnamed";
+
 /// Add bounded, payload-free correlation metadata at the last producer
 /// boundary. Explicit null process keys make missing namespace/start-time
 /// evidence visible rather than silently presenting a recycled pid as stable.
@@ -267,6 +270,15 @@ fn decorate_event(event: &mut Value) {
     object.insert("schema_version".into(), Value::from(1u64));
     object.insert("boot_id".into(), Value::from(boot_id()));
     object.insert("spooled_ts".into(), Value::from(now_ts()));
+    // The sync service refuses an event that names no source, so a producer
+    // that omits one still gets a stream of its own.
+    let has_source = object
+        .get("source")
+        .and_then(Value::as_str)
+        .is_some_and(|source| !source.is_empty());
+    if !has_source {
+        object.insert("source".into(), Value::from(UNNAMED_SOURCE));
+    }
     let source_seq = numeric(object, "source_seq").unwrap_or_else(next_sequence);
     object.insert("source_seq".into(), Value::from(source_seq));
     object.insert(
@@ -859,6 +871,38 @@ mod tests {
         });
         decorate_event(&mut change);
         assert_eq!(change["signals"], serde_json::json!(["persistence_change"]));
+    }
+
+    #[test]
+    fn every_written_event_names_a_source_and_matches_its_id() {
+        for (given, expected) in [
+            (serde_json::json!({"kind": "file"}), UNNAMED_SOURCE),
+            (
+                serde_json::json!({"kind": "file", "source": null}),
+                UNNAMED_SOURCE,
+            ),
+            (
+                serde_json::json!({"kind": "file", "source": ""}),
+                UNNAMED_SOURCE,
+            ),
+            (
+                serde_json::json!({"kind": "file", "source": "linux-filemon"}),
+                "linux-filemon",
+            ),
+        ] {
+            let mut event = given;
+            decorate_event(&mut event);
+            assert_eq!(event["source"], expected);
+            assert!(event["source_seq"].as_u64().unwrap() > 0);
+            assert_eq!(
+                event["event_id"],
+                format!(
+                    "{}:{}",
+                    event["boot_id"].as_str().unwrap(),
+                    event["source_seq"]
+                )
+            );
+        }
     }
 
     #[test]

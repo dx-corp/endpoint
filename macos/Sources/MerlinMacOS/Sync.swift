@@ -499,9 +499,54 @@ final class SyncClient: @unchecked Sendable {
         }
     }
 
+    /// Why the server will never accept this segment, or nil when a retry
+    /// could succeed. Same rules as the Linux agent (merlin/src/sync.rs).
+    private func permanentRefusal(status: Int, body: Data) -> String? {
+        switch status {
+        case 400, 413, 415, 422:
+            return "rejected"
+        case 409:
+            let answer = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+            return answer?["error"] as? String == "telemetry sequence replay" ? "replay" : nil
+        default:
+            return nil
+        }
+    }
+
+    /// Move a segment to `quarantine/<reason>/` beside the spool, keeping the
+    /// newest 64 there up to 256 MiB. Never uploaded again.
+    private func quarantineSegment(at path: String, reason: String) {
+        let files = FileManager.default
+        let source = path as NSString
+        let dir = ((source.deletingLastPathComponent as NSString)
+            .appendingPathComponent("quarantine") as NSString).appendingPathComponent(reason)
+        do {
+            try files.createDirectory(
+                atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try files.moveItem(
+                atPath: path, toPath: (dir as NSString).appendingPathComponent(source.lastPathComponent))
+        } catch {
+            merlinLog("warn", "sync: could not set aside \(source.lastPathComponent): \(error); deleting it")
+            try? files.removeItem(atPath: path)
+            return
+        }
+        var kept = ((try? files.contentsOfDirectory(atPath: dir)) ?? []).sorted().map { name in
+            let file = (dir as NSString).appendingPathComponent(name)
+            let size = (try? files.attributesOfItem(atPath: file))?[.size] as? NSNumber
+            return (path: file, bytes: size?.int64Value ?? 0)
+        }
+        var bytes = kept.reduce(Int64(0)) { $0 + $1.bytes }
+        while kept.count > 64 || (bytes > 256 << 20 && !kept.isEmpty) {
+            let oldest = kept.removeFirst()
+            try? files.removeItem(atPath: oldest.path)
+            bytes -= oldest.bytes
+        }
+    }
+
     /// Upload the oldest pending segment. One at a time; on success
-    /// (202 or 200) the local file is deleted; on failure the backoff
-    /// doubles up to 60s and the same file is retried next tick.
+    /// (202 or 200) the local file is deleted; a permanent refusal sets it
+    /// aside; on any other failure the backoff doubles up to 60s and the same
+    /// file is retried next tick.
     func uploadNextSegment() async {
         guard let path = pendingSegments().first else { return }
         guard let body = readFileNoFollow(path: path, maxBytes: 64 << 20) else {
@@ -526,9 +571,15 @@ final class SyncClient: @unchecked Sendable {
         request.setValue("application/gzip", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
         do {
-            let (_, response) = try await session.data(for: request)
+            let (data, response) = try await session.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-            if status == 202 || status == 200 {
+            if let reason = permanentRefusal(status: status, body: data) {
+                // Retrying cannot succeed, and the oldest segment goes first:
+                // set it aside so it never blocks what was recorded after it.
+                quarantineSegment(at: path, reason: reason)
+                lock.withLock { uploadBackoff = 1 }
+                merlinLog("warn", "sync: server refused \(name) for good (\(status)); set aside, continuing")
+            } else if status == 202 || status == 200 {
                 try? FileManager.default.removeItem(atPath: path)
                 lock.withLock { uploadBackoff = 1 }
                 merlinLog("info", "sync: uploaded \(name) (\(body.count) bytes, status \(status))")
