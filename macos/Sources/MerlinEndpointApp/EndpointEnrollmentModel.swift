@@ -17,6 +17,17 @@ struct EndpointEnrollmentResponse: Decodable, Sendable {
     let syncURL: String
     let policyPublicKeys: [String]
 
+    private enum CodingKeys: String, CodingKey {
+        case deviceID = "device_id"
+        case deviceToken = "device_token"
+        case syncURL = "sync_url"
+        case policyPublicKeys = "policy_public_keys"
+    }
+
+    static func decode(_ data: Data) throws -> Self {
+        try JSONDecoder().decode(Self.self, from: data)
+    }
+
     func configurationData() throws -> Data {
         guard deviceID.range(of: #"^dev_[0-9a-f]{24}$"#, options: .regularExpression) != nil,
               deviceToken.range(of: #"^[0-9A-Fa-f]{64}$"#, options: .regularExpression) != nil,
@@ -89,9 +100,7 @@ private struct EndpointEnrollmentAPIClient: Sendable {
             case 201:
                 do {
                     guard data.count <= 64 * 1024 else { throw EndpointEnrollmentError.invalidResponse }
-                    let decoder = JSONDecoder()
-                    decoder.keyDecodingStrategy = .convertFromSnakeCase
-                    let result = try decoder.decode(EndpointEnrollmentResponse.self, from: data)
+                    let result = try EndpointEnrollmentResponse.decode(data)
                     _ = try result.configurationData()
                     return result
                 } catch {

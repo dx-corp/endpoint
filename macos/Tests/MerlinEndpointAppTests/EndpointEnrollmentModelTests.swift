@@ -28,6 +28,27 @@ import Testing
         }
     }
 
+    @Test func decodesServerEnrollmentResponseIntoValidConfiguration() throws {
+        let expected = enrollmentResponse()
+        let body = Data("""
+        {
+          "device_id": "\(expected.deviceID)",
+          "device_token": "\(expected.deviceToken)",
+          "sync_url": "\(expected.syncURL)",
+          "policy_public_keys": ["\(expected.policyPublicKeys[0])"],
+          "check_in_seconds": 60
+        }
+        """.utf8)
+
+        let response = try EndpointEnrollmentResponse.decode(body)
+        #expect(response.deviceID == expected.deviceID)
+        #expect(response.deviceToken == expected.deviceToken)
+        #expect(response.syncURL == expected.syncURL)
+        #expect(response.policyPublicKeys == expected.policyPublicKeys)
+        let configuration = try response.configurationData()
+        #expect(LocalEnrollmentConfiguration.isValid(configuration))
+    }
+
     @Test func successfulEnrollmentInstallsOnlyValidatedConfiguration() async {
         let probe = EnrollmentProbe()
         let response = enrollmentResponse()
