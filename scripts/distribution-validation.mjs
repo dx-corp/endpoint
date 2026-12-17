@@ -471,12 +471,13 @@ async function validateBorg(root, files) {
 }
 
 async function validateRoom(root, files) {
-  for (const required of ["go.mod", "go.sum", "cmd/roomd/main.go", "cmd/room-mcp/main.go",
-    "cmd/roomctl/main.go", "internal/auth/deixic.go", "proto/room/v1/rules.proto", "gen/go/room/v1/rules.pb.go"]) {
+  for (const required of ["go.mod", "go.sum", "cmd/code-guardrails/main.go", "cmd/code-guardrails-server/main.go",
+    "cmd/code-guardrails-mcp/main.go", "cmd/roomctl/main.go", "cmd/roomd/main.go",
+    "internal/auth/deixic.go", "proto/room/v1/rules.proto", "gen/go/room/v1/rules.pb.go"]) {
     requireValue(files.includes(required), `room is missing ${required}`);
   }
   for (const path of files) {
-    requireValue(!/(?:^|\/)(?:\.room\/|room-credentials\.json$|.*\.(?:db|token)(?:$|-))/.test(path),
+    requireValue(!/(?:^|\/)(?:\.(?:room|code-guardrails)\/|room-credentials\.json$|.*\.(?:db|token)(?:$|-))/.test(path),
       `room contains local state: ${path}`);
   }
   const manifest = await readFile(join(root, "go.mod"), "utf8");
