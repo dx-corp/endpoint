@@ -121,6 +121,7 @@ final class SpoolWriter: @unchecked Sendable {
         do {
             var event = event
             event.spooledTs = nowTs()
+            event.sourceSeq = EventSequence.shared.next()
             var data = try encoder.encode(event)
             data.append(0x0a) // \n
             handle.write(data)

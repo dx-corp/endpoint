@@ -612,6 +612,7 @@ fn emit(
 
     let mut event = serde_json::json!({
         "ts": spool::now_ts(),
+        "source": "linux-filemon",
         "kind": "file",
         "path": path,
         "op": op,
