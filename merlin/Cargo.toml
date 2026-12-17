@@ -39,11 +39,15 @@ ratatui = { version = "0.30.2", default-features = false, features = ["crossterm
 yara-x = { version = "=1.22.1", default-features = false, features = ["constant-folding", "exact-atoms", "fast-regexp"] }
 
 # Windows discovery's handle-verified reads (windows_discovery/handle_fs.rs)
-# and the posture and process reads (windows_host.rs).
+# the posture and process reads (windows_host.rs) and the server settings
+# behind the Windows Server STIG (windows_hardening_host.rs).
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
+  "Win32_NetworkManagement_NetManagement",
+  "Win32_Networking_ActiveDirectory",
   "Win32_Security",
+  "Win32_Security_Authentication_Identity",
   "Win32_Storage_FileSystem",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Registry",

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::AGENT_VERSION;
 use crate::posture_report::DevicePosture;
 use crate::windows_discovery::{WindowsDiscovery, valid_workspace_root};
+use crate::windows_hardening::HardeningSnapshot;
 use crate::windows_wsl::DeviceAiLocationCoverage;
 
 /// The configuration file is refused above this size.
@@ -168,10 +169,19 @@ pub(crate) struct CheckIn<'a> {
     health: Health,
     inventory: Inventory,
     posture: DevicePosture,
+    /// Left out when Windows did not answer in time; the server then keeps
+    /// the last settings with the time they were read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hardening: Option<HardeningSnapshot>,
 }
 
 impl<'a> CheckIn<'a> {
-    pub(crate) fn new(host: &'a str, inventory: Inventory, posture: DevicePosture) -> Self {
+    pub(crate) fn new(
+        host: &'a str,
+        inventory: Inventory,
+        posture: DevicePosture,
+        hardening: Option<HardeningSnapshot>,
+    ) -> Self {
         Self {
             host,
             platform: "windows",
@@ -183,6 +193,7 @@ impl<'a> CheckIn<'a> {
             health: Health { drop_rate: 0.0 },
             inventory,
             posture,
+            hardening,
         }
     }
 }
