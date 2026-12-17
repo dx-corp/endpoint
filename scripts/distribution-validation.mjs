@@ -6,7 +6,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-const NAMES = new Set(["endpoint", "private-runner", "private-deployment", "api", "examples", "plugins", "capobara", "borg", "witness", "ts-rs", "corpus", "room"]);
+const NAMES = new Set(["endpoint", "private-runner", "private-deployment", "api", "examples", "plugins", "capobara", "borg", "witness", "ts-rs", "corpus", "guardrails"]);
 const SHA = /^[0-9a-f]{40}$/;
 const HEX = /^[0-9a-f]{64}$/;
 // `toolDigest` is the one provenance field with two legitimate shapes. Node
@@ -470,18 +470,18 @@ async function validateBorg(root, files) {
   requireValue(member?.name === "borg", "borg standalone workspace member is not the crate");
 }
 
-async function validateRoom(root, files) {
+async function validateGuardrails(root, files) {
   for (const required of ["go.mod", "go.sum", "cmd/code-guardrails/main.go", "cmd/code-guardrails-server/main.go",
     "cmd/code-guardrails-mcp/main.go", "cmd/roomctl/main.go", "cmd/roomd/main.go",
     "internal/auth/deixic.go", "proto/room/v1/rules.proto", "gen/go/room/v1/rules.pb.go"]) {
-    requireValue(files.includes(required), `room is missing ${required}`);
+    requireValue(files.includes(required), `guardrails is missing ${required}`);
   }
   for (const path of files) {
     requireValue(!/(?:^|\/)(?:\.(?:room|code-guardrails)\/|room-credentials\.json$|.*\.(?:db|token)(?:$|-))/.test(path),
-      `room contains local state: ${path}`);
+      `guardrails contains local state: ${path}`);
   }
   const manifest = await readFile(join(root, "go.mod"), "utf8");
-  requireValue(!/^\s*replace\s/m.test(manifest), "room must build without module replacements");
+  requireValue(!/^\s*replace\s/m.test(manifest), "guardrails must build without module replacements");
 }
 
 // `corpus` is the Mono-owned Corpus service source published back to
@@ -553,7 +553,7 @@ export async function validateDistribution({ name, target }) {
   await validateProvenance(name, root);
   const validators = {
     endpoint: validateEndpoint, "private-runner": validateRunner, "private-deployment": validateDeployment,
-    api: validateApi, examples: validateExamples, plugins: validatePlugins, capobara: validateCapobara, borg: validateBorg, witness: validateWitness, "ts-rs": validateTsRs, corpus: validateCorpus, room: validateRoom,
+    api: validateApi, examples: validateExamples, plugins: validatePlugins, capobara: validateCapobara, borg: validateBorg, witness: validateWitness, "ts-rs": validateTsRs, corpus: validateCorpus, guardrails: validateGuardrails,
   };
   await validators[name](root, files);
   return { name, target: root, files: files.length, valid: true };
