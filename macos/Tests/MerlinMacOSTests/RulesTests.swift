@@ -424,7 +424,7 @@ struct RulesTests {
 
     @Test("shipped packs still load (validation is not stricter than the packs)")
     func packsLoadUnchanged() throws {
-        for rel in ["rules/block-demo.yaml", "rules/network-demo.yaml", "rules/content/macos-lolbins.yaml"] {
+        for rel in ["rules/block-demo.yaml", "rules/network-demo.yaml", "rules/suspend-demo.yaml", "rules/content/macos-lolbins.yaml"] {
             let p = Self.repoRoot.appendingPathComponent(rel).path
             _ = try Rules.load(path: p)
         }
@@ -487,11 +487,12 @@ struct RulesTests {
     func macosLolbinsPack() throws {
         let path = Self.repoRoot.appendingPathComponent("rules/content/macos-lolbins.yaml").path
         let rules = try Rules.load(path: path)
-        #expect(rules.rules.count == 12)
-        // 10 log rules + the suspend/kill demo pair.
-        #expect(rules.rules.filter { $0.action == .log }.count == 10)
-        #expect(rules.rules.first { $0.name == "susp-inspect-tmp-exec" }?.action == .suspend)
-        #expect(rules.rules.first { $0.name == "kill-unsigned-tmp-exec" }?.action == .kill)
+        #expect(rules.rules.count == 10)
+        // The package installs this pack, so it may only log.
+        #expect(rules.rules.allSatisfy { $0.action == .log })
+        let demo = try Rules.load(path: Self.repoRoot.appendingPathComponent("rules/suspend-demo.yaml").path)
+        #expect(demo.rules.map(\.name) == ["susp-inspect-tmp-exec", "kill-unsigned-tmp-exec"])
+        #expect(demo.rules.map(\.action) == [.suspend, .kill])
         #expect(rules.rules.allSatisfy { $0.note != nil })
         func anyMatch(_ ctx: MatchCtx) -> [String] {
             rules.rules.filter { $0.matches(ctx) }.map(\.name)
