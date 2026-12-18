@@ -103,7 +103,7 @@ pub(crate) use portable::{directories, read_socket, scanner_present};
 /// The portable build exists for tests: it has no folders unless a test sets
 /// them, and reads a scanner's output from what the test queued.
 #[cfg(not(windows))]
-pub mod portable {
+pub(crate) mod portable {
     use super::{Path, PathBuf};
     use std::collections::HashMap;
     use std::sync::Mutex;
@@ -111,15 +111,15 @@ pub mod portable {
     pub(crate) static DIRECTORIES: Mutex<Option<(PathBuf, PathBuf)>> = Mutex::new(None);
     pub(crate) static SOCKETS: Mutex<Option<HashMap<usize, Vec<u8>>>> = Mutex::new(None);
 
-    pub fn directories() -> Option<(PathBuf, PathBuf)> {
+    pub(crate) fn directories() -> Option<(PathBuf, PathBuf)> {
         DIRECTORIES.lock().ok()?.clone()
     }
 
-    pub fn scanner_present(path: &Path) -> bool {
+    pub(crate) fn scanner_present(path: &Path) -> bool {
         std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file())
     }
 
-    pub fn read_socket(socket: crate::ffi::Socket) -> Option<Vec<u8>> {
+    pub(crate) fn read_socket(socket: crate::ffi::Socket) -> Option<Vec<u8>> {
         SOCKETS.lock().ok()?.as_mut()?.remove(&socket)
     }
 }

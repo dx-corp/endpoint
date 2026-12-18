@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::ffi::{Guid, WslVersion};
 
-pub(crate) const SCHEMA_VERSION: u64 = 1;
+const SCHEMA_VERSION: u64 = 1;
 /// Largest scanner output accepted, as merlin caps its own child output.
 pub(crate) const MAX_SCAN_BYTES: usize = 1 << 20;
 const MAX_CLIS: usize = 32;

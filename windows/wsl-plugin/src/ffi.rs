@@ -10,7 +10,7 @@ use std::ffi::{c_char, c_void};
 
 pub(crate) type Hresult = i32;
 pub(crate) type WslSessionId = u32;
-pub type Socket = usize;
+pub(crate) type Socket = usize;
 pub(crate) type Lpcwstr = *const u16;
 pub(crate) type Lpcstr = *const c_char;
 
