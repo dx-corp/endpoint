@@ -3,11 +3,11 @@
   "projection": "endpoint",
   "projectionSchemaVersion": 1,
   "sourceRepository": "dx-corp/mono",
-  "sourceSha": "ae8dc4a51179dffe6e5961cd73a4cd6b68f8c940",
+  "sourceSha": "d05254fc5aa8528a5d8602e2d3513997c611f65e",
   "destinationRepository": "dx-corp/endpoint",
-  "priorProjectedBase": "7896d350bf6d3813c2668c4c6b22f34511a86267",
+  "priorProjectedBase": "9e157a71f31b2db09e60de80ddec256b403b1916",
   "definitionDigest": "262ef367a43f439155226c82257949c401e290b1fa5e3a070eeca2fd556b8217",
   "toolDigest": "8ad4238721692b6dd159ce3b6bd59e8a72129dd4",
-  "contentDigest": "cefda7f3f7608382ae7b211c88388e273c14ff851690a0812529e615d3f7b020",
+  "contentDigest": "2590b9617e3e547876ff69fc566c61ae011cee55603464a30ac4be89ab2a8459",
   "publicationEligible": true
 }
