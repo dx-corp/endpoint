@@ -71,7 +71,8 @@ pub(super) struct HostPaths {
     pub dnf_automatic_conf: PathBuf,
     pub timer_wants_dirs: Vec<PathBuf>,
     pub application_dirs: Vec<PathBuf>,
-    pub graphical_markers: Vec<PathBuf>,
+    pub x11_socket_dir: PathBuf,
+    pub session_dirs: Vec<PathBuf>,
     pub modprobe_dirs: Vec<PathBuf>,
 }
 
@@ -95,13 +96,10 @@ impl HostPaths {
             ]
             .map(PathBuf::from)
             .to_vec(),
-            graphical_markers: [
-                "/tmp/.X11-unix",
-                "/usr/share/xsessions",
-                "/usr/share/wayland-sessions",
-            ]
-            .map(PathBuf::from)
-            .to_vec(),
+            x11_socket_dir: "/tmp/.X11-unix".into(),
+            session_dirs: ["/usr/share/xsessions", "/usr/share/wayland-sessions"]
+                .map(PathBuf::from)
+                .to_vec(),
             modprobe_dirs: [
                 "/etc/modprobe.d",
                 "/run/modprobe.d",
@@ -112,6 +110,23 @@ impl HostPaths {
             .to_vec(),
         }
     }
+}
+
+// systemd-tmpfiles creates an empty .X11-unix on headless servers too.
+// Inspect directory entries only. Never follow a display symlink or connect.
+fn has_x11_display(dir: &Path) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    entries.take(MAX_CONFIG_FILES).flatten().any(|entry| {
+        entry
+            .file_name()
+            .as_encoded_bytes()
+            .strip_prefix(b"X")
+            .is_some_and(|n| !n.is_empty() && n.iter().all(u8::is_ascii_digit))
+            && entry.file_type().is_ok_and(|kind| kind.is_socket())
+    })
 }
 
 pub(super) fn collect(
@@ -135,7 +150,9 @@ pub(super) fn collect(
         "removable_media",
         removable_media(paths, observed_at, privilege),
     );
-    if paths.graphical_markers.iter().any(|marker| marker.is_dir()) {
+    if paths.session_dirs.iter().any(|marker| marker.is_dir())
+        || has_x11_display(&paths.x11_socket_dir)
+    {
         checks.insert(
             "password_manager",
             password_manager(paths, observed_at, privilege),
@@ -588,7 +605,8 @@ mod tests {
             dnf_automatic_conf: root.join("automatic.conf"),
             timer_wants_dirs: vec![root.join("timers.target.wants")],
             application_dirs: vec![root.join("applications")],
-            graphical_markers: vec![root.join("X11-unix")],
+            x11_socket_dir: root.join("X11-unix"),
+            session_dirs: vec![root.join("xsessions")],
             modprobe_dirs: vec![root.join("modprobe.d")],
         };
         (root, paths)
@@ -607,6 +625,22 @@ mod tests {
     }
 
     #[test]
+    fn empty_x11_directory_is_not_a_desktop_but_a_display_socket_is() {
+        use std::os::unix::{fs::symlink, net::UnixListener};
+        let (root, paths) = host("x11");
+        let dir = &paths.x11_socket_dir;
+        fs::create_dir_all(dir).unwrap();
+        assert!(!run(&paths).contains_key("password_manager"));
+        fs::write(dir.join("X0"), "").unwrap();
+        let _other = UnixListener::bind(dir.join("other")).unwrap();
+        symlink("other", dir.join("X1")).unwrap();
+        assert!(!run(&paths).contains_key("password_manager"));
+        let _display = UnixListener::bind(dir.join("X10")).unwrap();
+        assert!(run(&paths).contains_key("password_manager"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn hardened_desktop_passes_every_host_check() {
         let (root, paths) = host("hardened");
         fs::create_dir_all(&paths.apt_conf_dir).unwrap();
@@ -618,7 +652,7 @@ mod tests {
         .unwrap();
         process(&paths, 1, "systemd");
         process(&paths, 812, "falcon-sensor");
-        fs::create_dir_all(&paths.graphical_markers[0]).unwrap();
+        fs::create_dir_all(&paths.session_dirs[0]).unwrap();
         fs::create_dir_all(&paths.application_dirs[0]).unwrap();
         fs::write(paths.application_dirs[0].join("1password.desktop"), "").unwrap();
 
@@ -666,7 +700,7 @@ mod tests {
         fs::write(&paths.update_notifier, "12 updates can be applied immediately.\n5 of these updates are standard security updates.\n").unwrap();
         process(&paths, 40, "anydesk");
         process(&paths, 41, "teamviewerd");
-        fs::create_dir_all(&paths.graphical_markers[0]).unwrap();
+        fs::create_dir_all(&paths.session_dirs[0]).unwrap();
 
         let checks = run(&paths);
 
