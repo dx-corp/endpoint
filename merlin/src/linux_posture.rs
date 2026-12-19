@@ -722,7 +722,8 @@ mod tests {
                 dnf_automatic_conf: root.join("automatic.conf"),
                 timer_wants_dirs: vec![root.join("timers.target.wants")],
                 application_dirs: vec![root.join("applications")],
-                graphical_markers: vec![root.join("X11-unix")],
+                x11_socket_dir: root.join("X11-unix"),
+                session_dirs: vec![root.join("xsessions")],
                 modprobe_dirs: vec![root.join("modprobe.d")],
             },
             ai_agents: ai::AgentPaths {
