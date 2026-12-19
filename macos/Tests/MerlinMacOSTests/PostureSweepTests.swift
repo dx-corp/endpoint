@@ -251,6 +251,42 @@ struct NeutralCheckTests {
         #expect(osUpdatesValue(fromSoftwareUpdate: "unavailable") == "unavailable")
     }
 
+    @Test("a recent system scan supplies a count without retaining package labels or running another scan")
+    func pendingUpdates() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func scan(_ age: Double, _ updates: [[String: String]], code: Int = 0) throws -> String? {
+            let data = try PropertyListSerialization.data(fromPropertyList: [
+                "LastFullSuccessfulDate": now.addingTimeInterval(-age),
+                "LastResultCode": code,
+                "RecommendedUpdates": updates
+            ] as [String: Any], format: .binary, options: 0)
+            return recentPendingUpdates(data, now: now)
+        }
+        let entries = [["Identifier": "fixture-a"], ["Identifier": "fixture-b"]]
+        let cached = try scan(200, entries)
+        #expect(cached == "2 update(s) available")
+        let result = softwareUpdateSummary(cached: cached) {
+            Issue.record("unexpected probe")
+            return nil
+        }
+        #expect(osUpdatesValue(fromSoftwareUpdate: result) == "2 pending")
+        #expect(try scan(900, entries) == nil)
+        #expect(try scan(-1, entries) == nil)
+        #expect(try scan(30, entries, code: 1) == nil)
+        #expect(try scan(30, []) == nil)
+        #expect(try scan(30, [[:]]) == nil)
+        #expect(recentPendingUpdates(Data(), now: now) == nil)
+    }
+
+    @Test("softwareupdate failures and ambiguous output never mean a current system")
+    func failedUpdateScan() {
+        #expect(softwareUpdateSummary(cached: nil) { nil } == "unavailable")
+        #expect(softwareUpdateSummary(cached: nil) { (1, "", "No new software available.") } == "unavailable")
+        #expect(softwareUpdateSummary(cached: nil) { (0, "Software Update Tool", "") } == "unavailable")
+        #expect(softwareUpdateSummary(cached: nil) { (0, "", "No new software available.") } == "none available")
+        #expect(parseSoftwareUpdate("") == "unavailable")
+    }
+
     @Test("auto_updates parses defaults output")
     func autoUpdates() {
         let on = "{\n    AutomaticDownload = 1;\n    AutomaticallyInstallMacOSUpdates = 1;\n    CriticalUpdateInstall = 1;\n}"

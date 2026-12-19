@@ -139,18 +139,51 @@ func parseMDMEnrollment(_ out: String) -> String {
 }
 
 func parseSoftwareUpdate(_ out: String) -> String {
-    let lower = out.lowercased()
-    if lower.contains("no new software available") || lower.contains("no updates available") {
-        return "none available"
+    let lines = out.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+    let candidates = lines.filter { $0.hasPrefix("* Label: ") || $0.hasPrefix("Label: ") }
+    if !candidates.isEmpty { return "\(candidates.count) update(s) available" }
+    for line in lines {
+        switch line.lowercased() {
+        case "no new software available.", "no new software available", "no updates available.", "no updates available":
+            return "none available"
+        default: continue
+        }
     }
-    let candidates = out.split(separator: "\n").filter { line in
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        return trimmed.hasPrefix("*") || trimmed.hasPrefix("Label:")
-    }
-    if candidates.isEmpty {
-        return lower.contains("update") ? "updates available" : "none available"
-    }
-    return "\(candidates.count) update(s) available"
+    return "unavailable"
+}
+
+// A recent completed system scan can establish a pending update, never
+// an all-clear. Only the count leaves this function. A sweep runs every
+// five minutes, so allow at most three sweeps to share a positive result.
+func recentPendingUpdates(_ data: Data, now: Date) -> String? {
+    guard let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+          let code = info["LastResultCode"] as? NSNumber,
+          CFGetTypeID(code) != CFBooleanGetTypeID(), code == 0,
+          let scan = info["LastFullSuccessfulDate"] as? Date,
+          (0..<900).contains(now.timeIntervalSince(scan)),
+          let items = info["RecommendedUpdates"] as? [[String: Any]], !items.isEmpty,
+          items.allSatisfy({ ($0["Identifier"] as? String)?.isEmpty == false })
+    else { return nil }
+    return "\(items.count) update(s) available"
+}
+
+func systemPendingUpdates() -> String? {
+    let fd = open("/Library/Preferences/com.apple.SoftwareUpdate.plist", O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+    guard fd >= 0 else { return nil }
+    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    var info = stat()
+    let limit = 1 << 20
+    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == 0,
+          info.st_size > 0, info.st_size <= limit,
+          let data = try? file.read(upToCount: limit + 1), data.count == info.st_size
+    else { return nil }
+    return recentPendingUpdates(data, now: Date())
+}
+
+func softwareUpdateSummary(cached: String?, probe: () -> (status: Int32, stdout: String, stderr: String)?) -> String {
+    if let cached { return cached }
+    guard let result = probe(), result.status == 0 else { return "unavailable" }
+    return parseSoftwareUpdate(result.stdout + "\n" + result.stderr)
 }
 
 func parseBootArgs(_ out: String) -> (summary: String, risky: [String]) {
@@ -353,16 +386,15 @@ func capturePosture(expectedSysexTeams: [String] = []) -> PostureSnapshot {
 
     // A bounded update probe gives operators a useful “update available”
     // signal without retaining package names or download URLs.
-    if let r = shellOut("/usr/sbin/softwareupdate", ["--list"], timeout: 3) {
-        let v = parseSoftwareUpdate(r.stdout + r.stderr)
-        snap.values["software_updates"] = v
-        if v != "none available" { snap.findings["software_updates"] = "Software updates available: \(v)" }
-        let pending = osUpdatesValue(fromSoftwareUpdate: v)
-        snap.values["os_updates"] = pending
-        if pending != "none" { snap.findings["os_updates"] = "OS updates pending: \(pending)" }
-    } else {
-        snap.values["software_updates"] = "unavailable"
-        snap.values["os_updates"] = "unavailable"
+    let updates = softwareUpdateSummary(cached: systemPendingUpdates()) {
+        shellOut("/usr/sbin/softwareupdate", ["--list"], timeout: 3)
+    }
+    snap.values["software_updates"] = updates
+    let pending = osUpdatesValue(fromSoftwareUpdate: updates)
+    snap.values["os_updates"] = pending
+    if pending != "unavailable" && pending != "none" {
+        snap.findings["software_updates"] = "Software updates available: \(updates)"
+        snap.findings["os_updates"] = "OS updates pending: \(pending)"
     }
 
     if let r = shellOut("/usr/bin/defaults", ["read", "/Library/Preferences/com.apple.SoftwareUpdate"], timeout: 2) {
