@@ -3,7 +3,7 @@
 //! `password_manager`, `disk_encryption`, `os_updates`, `screen_lock` and
 //! `removable_media`.
 //! They read HKLM registry values, installed-program names, running process
-//! image names, loaded user hives' screen saver settings and two fixed
+//! image names, loaded user hives' screen saver settings and three fixed
 //! read-only PowerShell expressions through `PostureSources`, so the
 //! decisions are tested on any platform. Values are fixed product names or
 //! on/off states: never user names, paths or raw registry content. A check
@@ -52,7 +52,7 @@ pub(crate) trait PostureSources {
 
 /// Reviewed product lists, matched on the exact image name, case-insensitively.
 const ENDPOINT_PROTECTION_PROCESSES: &[(&str, &str)] = &[
-    ("msmpeng.exe", "Microsoft Defender"),
+    ("msmpeng.exe", DEFENDER_ANTIVIRUS),
     ("mssense.exe", "Microsoft Defender for Endpoint"),
     ("csfalconservice.exe", "CrowdStrike Falcon"),
     ("sentinelagent.exe", "SentinelOne"),
@@ -107,6 +107,10 @@ pub(crate) const SYSTEM_POLICY_KEY: &str =
 pub(crate) const BITLOCKER_EXPRESSION: &str =
     "(Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop).ProtectionStatus";
 pub(crate) const PENDING_UPDATES_EXPRESSION: &str = "(New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search(\"IsInstalled=0 and IsHidden=0 and Type='Software'\").Updates.Count";
+/// `True` or `False`: .NET booleans are not localized.
+pub(crate) const DEFENDER_REALTIME_EXPRESSION: &str =
+    "(Get-MpComputerStatus -ErrorAction Stop).RealTimeProtectionEnabled";
+const DEFENDER_ANTIVIRUS: &str = "Microsoft Defender";
 const MAX_SCREEN_LOCK_SECONDS: u32 = 900;
 
 const CHECK_KEYS: &[&str] = &[
@@ -385,6 +389,9 @@ fn matched_products(processes: &[String], table: &[(&str, &'static str)]) -> Vec
     products.into_iter().collect()
 }
 
+/// Passes when a known antivirus or EDR product runs. Defender Antivirus ships
+/// with Windows and its service keeps running with scanning turned off, so when
+/// it is the only product its real-time protection must also be on.
 fn endpoint_protection<S: PostureSources>(
     reader: &Reader<'_, S>,
     processes: Option<&[String]>,
@@ -407,6 +414,32 @@ fn endpoint_protection<S: PostureSources>(
             "process_snapshot",
             &value,
         )
+    } else if value == DEFENDER_ANTIVIRUS {
+        let output = reader
+            .src
+            .powershell(DEFENDER_REALTIME_EXPRESSION, Duration::from_secs(20));
+        match output.as_deref() {
+            Some("True") => reader.check(
+                "pass",
+                value,
+                None,
+                "Microsoft Defender is running with real-time protection on",
+                "defender.computer_status",
+                "True",
+            ),
+            Some("False") => reader.check(
+                "finding",
+                value,
+                Some("high"),
+                "Microsoft Defender is running with real-time protection off",
+                "defender.computer_status",
+                "False",
+            ),
+            _ => unavailable_check(
+                "unavailable",
+                "Microsoft Defender real-time protection status is unreadable",
+            ),
+        }
     } else {
         reader.check(
             "pass",
