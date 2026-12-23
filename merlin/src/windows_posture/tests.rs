@@ -87,6 +87,7 @@ fn hardened() -> FakeHost {
         shell: [
             (BITLOCKER_EXPRESSION, "On".to_string()),
             (PENDING_UPDATES_EXPRESSION, "0".to_string()),
+            (DEFENDER_REALTIME_EXPRESSION, "True".to_string()),
         ]
         .into_iter()
         .collect(),
@@ -277,6 +278,50 @@ fn bitlocker_needs_elevation_and_known_states() {
         collect(&host, at()).checks["os_updates"].status,
         "unavailable"
     );
+}
+
+#[test]
+fn defender_alone_needs_real_time_protection_on() {
+    let defender = "MsMpEng.exe";
+    for (processes, realtime, status, expected) in [
+        (vec![defender], Some("True"), "pass", "Microsoft Defender"),
+        (
+            vec![defender],
+            Some("False"),
+            "finding",
+            "Microsoft Defender",
+        ),
+        (vec![defender], None, "unavailable", ""),
+        (vec![defender], Some(""), "unavailable", ""),
+        // Another product scans, and Windows then turns Defender's scanning off.
+        (
+            vec![defender, "CSFalconService.exe"],
+            Some("False"),
+            "pass",
+            "CrowdStrike Falcon,Microsoft Defender",
+        ),
+        (
+            vec!["CSFalconService.exe"],
+            None,
+            "pass",
+            "CrowdStrike Falcon",
+        ),
+    ] {
+        let mut host = hardened();
+        host.processes = Some(processes.iter().map(|name| name.to_string()).collect());
+        host.shell.remove(DEFENDER_REALTIME_EXPRESSION);
+        if let Some(realtime) = realtime {
+            host.shell
+                .insert(DEFENDER_REALTIME_EXPRESSION, realtime.into());
+        }
+        let posture = collect(&host, at());
+        let case = format!("{processes:?} {realtime:?}");
+        assert_eq!(
+            posture.checks["endpoint_protection"].status, status,
+            "{case}"
+        );
+        assert_eq!(value(&posture, "endpoint_protection"), expected, "{case}");
+    }
 }
 
 #[test]
