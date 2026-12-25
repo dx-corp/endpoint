@@ -852,9 +852,20 @@ mod tests {
     }
 
     fn write_script(path: &Path, body: &str) {
-        use std::os::unix::fs::PermissionsExt;
-        fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        // A child process writes the file. If this process held it open for
+        // writing, a command another test starts at that moment would inherit
+        // the handle, and Linux refuses to run a file that is open for writing.
+        let status = Command::new("/bin/sh")
+            .args([
+                "-c",
+                "printf '#!/bin/sh\\n%s\\n' \"$2\" > \"$1\" && chmod 755 \"$1\"",
+                "sh",
+            ])
+            .arg(path)
+            .arg(body)
+            .status()
+            .unwrap();
+        assert!(status.success());
     }
 
     fn add_block_device(paths: &EvidencePaths, id: &str, dm_uuid: Option<&str>, slaves: &[&str]) {
