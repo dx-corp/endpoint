@@ -16,6 +16,7 @@
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 <key>SUEnableAutomaticChecks</key><false/>
+<key>SUScheduledCheckInterval</key><integer>3600</integer>
 <key>SUAutomaticallyUpdate</key><true/>
 <key>SUVerifyUpdateBeforeExtraction</key><true/>
 </dict></plist>
