@@ -13,8 +13,15 @@ struct ProductSignature: Equatable {
     var appNames: [String] = []
     /// System extension bundle id prefixes (active ones count as running).
     var sysextPrefixes: [String] = []
+    /// Match only the vendor's security extension, excluding sibling VPN and network extensions.
+    var securityExtension: SecurityExtensionID?
     /// Loaded launchd label prefixes (count as running / enabled).
     var labelPrefixes: [String] = []
+}
+
+struct SecurityExtensionID: Equatable {
+    let teamId: String
+    let bundleId: String
 }
 
 struct InstalledApp: Equatable {
@@ -39,6 +46,12 @@ let endpointProtectionCatalog: [ProductSignature] = [
     ProductSignature(name: "Elastic Endpoint", sysextPrefixes: ["co.elastic"], labelPrefixes: ["co.elastic.endpoint"]),
     ProductSignature(name: "Malwarebytes", bundleIds: ["com.malwarebytes.mbam.frontend.application"],
                      sysextPrefixes: ["com.malwarebytes"], labelPrefixes: ["com.malwarebytes"]),
+    ProductSignature(name: "Cisco Secure Endpoint", securityExtension: SecurityExtensionID(
+        teamId: "DE8Y96K9QP", bundleId: "com.cisco.endpoint.svc.securityextension")),
+    ProductSignature(name: "Cortex XDR", securityExtension: SecurityExtensionID(
+        teamId: "PXPZ95SK77", bundleId: "com.paloaltonetworks.traps.securityextension")),
+    ProductSignature(name: "ESET", securityExtension: SecurityExtensionID(
+        teamId: "P8DQRXPVLP", bundleId: "com.eset.endpoint")),
 ]
 
 let passwordManagerCatalog: [ProductSignature] = [
@@ -94,7 +107,9 @@ func installedMatches(_ catalog: [ProductSignature], apps: [InstalledApp]) -> [S
 func runningMatches(_ catalog: [ProductSignature], sysext: [SysexEntry], labels: [String]) -> [String] {
     catalog.filter { sig in
         sysext.contains { e in
-            e.state.contains("activated enabled") && sig.sysextPrefixes.contains { e.bundleId.hasPrefix($0) }
+            guard e.state == "[activated enabled]" else { return false }
+            return sig.securityExtension == SecurityExtensionID(teamId: e.teamId, bundleId: e.bundleId)
+                || sig.sysextPrefixes.contains { e.bundleId.hasPrefix($0) }
         } || labels.contains { l in sig.labelPrefixes.contains { l.hasPrefix($0) } }
     }.map(\.name).sorted()
 }
@@ -127,20 +142,59 @@ func listInstalledApps(dirs: [String] = ["/Applications", "/Applications/Utiliti
     return out
 }
 
-/// Fills the three product checks. Unreadable sources report "unavailable".
-func capturePostureProducts(into snap: inout PostureSnapshot) {
-    let apps = listInstalledApps()
-    let labelsOut = shellOut("/bin/launchctl", ["list"], timeout: 3)
-    let labels = labelsOut.map { parseLaunchctlListLabels($0.stdout) }
-    let sysext = shellOut("/usr/bin/systemextensionsctl", ["list"], timeout: 3).map { parseSysextList($0.stdout) }
+enum XProtectStatus {
+    case enabled, disabled, unavailable, unsupported
+}
 
-    if labels == nil && sysext == nil {
-        snap.values["endpoint_protection"] = "unavailable"
-    } else {
-        let names = runningMatches(endpointProtectionCatalog, sysext: sysext ?? [], labels: labels ?? [])
-        snap.values["endpoint_protection"] = productListValue(names)
-        if names.isEmpty { snap.findings["endpoint_protection"] = "No known endpoint protection product is running" }
+/// macOS Security Compliance Project os_anti_virus_installed requires both scan modes.
+/// A launchd registration alone says nothing about whether scanning is enabled.
+func xprotectStatus(_ output: String?) -> XProtectStatus {
+    guard let output else { return .unavailable }
+    var modes: [String: String] = [:]
+    for line in output.split(whereSeparator: \.isNewline) {
+        let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let key = parts.first, key == "XProtect launch scans" || key == "XProtect background scans" else { continue }
+        guard parts.count == 2, modes[key] == nil, parts[1] == "enabled" || parts[1] == "disabled" else {
+            return .unavailable
+        }
+        modes[key] = parts[1]
     }
+    guard modes.count == 2 else { return .unavailable }
+    return modes.values.contains("disabled") ? .disabled : .enabled
+}
+
+func recordEndpointProtection(into snap: inout PostureSnapshot, sysext: [SysexEntry]?,
+                              labels: [String]?, xprotect: XProtectStatus) {
+    var names = runningMatches(endpointProtectionCatalog, sysext: sysext ?? [], labels: labels ?? [])
+    if xprotect == .enabled {
+        names.append("Apple XProtect")
+        names.sort()
+        snap.reasons["endpoint_protection"] = "Apple XProtect launch and background scans are enabled"
+    }
+    if !names.isEmpty {
+        snap.values["endpoint_protection"] = productListValue(names)
+    } else if labels == nil || sysext == nil || xprotect == .unavailable {
+        snap.values["endpoint_protection"] = "unavailable"
+        snap.reasons["endpoint_protection"] = "Could not verify all antivirus and EDR sources"
+    } else {
+        snap.values["endpoint_protection"] = "none"
+        snap.findings["endpoint_protection"] = xprotect == .disabled
+            ? "Apple XProtect is not fully enabled and no other supported antivirus or EDR was detected"
+            : "No supported antivirus or EDR was detected"
+    }
+}
+
+/// Fills the three product checks. Share the sweep's system extension inventory.
+func capturePostureProducts(into snap: inout PostureSnapshot, sysext: [SysexEntry]?) {
+    let apps = listInstalledApps()
+    let labels = postureToolOutput(shellOut("/bin/launchctl", ["list"], timeout: 3)).map(parseLaunchctlListLabels)
+    let xprotect: XProtectStatus
+    if #available(macOS 15, *) {
+        xprotect = xprotectStatus(postureToolOutput(shellOut("/usr/bin/xprotect", ["status"], timeout: 3)))
+    } else {
+        xprotect = .unsupported
+    }
+    recordEndpointProtection(into: &snap, sysext: sysext, labels: labels, xprotect: xprotect)
 
     let managers = installedMatches(passwordManagerCatalog, apps: apps)
     snap.values["password_manager"] = productListValue(managers)

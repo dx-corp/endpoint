@@ -198,7 +198,7 @@ struct ProductCheckTests {
         #expect(parseLaunchctlListLabels(out) == ["com.crowdstrike.falcond", "com.apple.screensharing"])
     }
 
-    @Test("endpoint protection needs a running signal; XProtect never counts")
+    @Test("endpoint protection ignores stale extensions and XProtect launchd labels")
     func endpointProtection() {
         let active = SysexEntry(teamId: "X123456789", bundleId: "com.crowdstrike.falcon.Agent", name: "Falcon", state: "[activated enabled]")
         let stale = SysexEntry(teamId: "X123456789", bundleId: "com.sentinelone.extension", name: "S1", state: "[terminated waiting to uninstall on reboot]")
@@ -206,6 +206,69 @@ struct ProductCheckTests {
         #expect(names == ["CrowdStrike Falcon", "Microsoft Defender"])
         #expect(runningMatches(endpointProtectionCatalog, sysext: [], labels: ["com.apple.XProtect.daemon.scan"]).isEmpty)
         #expect(productListValue([]) == "none")
+    }
+
+    @Test("only the active security extension from the expected team qualifies")
+    func securityExtensions() {
+        let inventory = """
+        *\t*\tDE8Y96K9QP\tcom.cisco.endpoint.svc.securityextension (1/1)\tCisco\t[activated enabled]
+        *\t*\tPXPZ95SK77\tcom.paloaltonetworks.traps.securityextension (1/1)\tCortex\t[activated enabled]
+        *\t*\tP8DQRXPVLP\tcom.eset.endpoint (1/1)\tESET\t[activated enabled]
+        """
+        let entries = parseSysextList(inventory)
+        let names = runningMatches(endpointProtectionCatalog, sysext: entries + entries, labels: [])
+        #expect(names == ["Cisco Secure Endpoint", "Cortex XDR", "ESET"])
+
+        let ignored = """
+        *\t*\tDE8Y96K9QP\tcom.cisco.endpoint.svc.networkextension (1/1)\tNetwork\t[activated enabled]
+        *\t*\tPXPZ95SK77\tcom.paloaltonetworks.traps.securityextension (1/1)\tCortex\t[deactivated enabled]
+        *\t*\tP8DQRXPVLP\tcom.eset.endpoint.helper (1/1)\tHelper\t[activated enabled]
+        *\t*\tOTHERTEAM1\tcom.eset.endpoint (1/1)\tESET\t[activated enabled]
+        """
+        #expect(runningMatches(endpointProtectionCatalog, sysext: parseSysextList(ignored), labels: []).isEmpty)
+    }
+
+    @Test("XProtect requires a successful status command and two distinct enabled scans")
+    func xprotectScans() {
+        let launch = "XProtect launch scans: enabled"
+        let background = "XProtect background scans: enabled"
+        let both = "\(launch)\n\(background)"
+        #expect(xprotectStatus("  \(background)\n\(launch)\n") == .enabled)
+        #expect(xprotectStatus("\(launch)\nXProtect background scans: disabled") == .disabled)
+        #expect(xprotectStatus("XProtect launch scans: disabled\n\(background)") == .disabled)
+        #expect(xprotectStatus(launch) == .unavailable)
+        #expect(xprotectStatus("\(launch)\n\(launch)") == .unavailable)
+        #expect(xprotectStatus("\(both)\nXProtect background scans: disabled") == .unavailable)
+        #expect(xprotectStatus("\(both) pending") == .unavailable)
+        #expect(xprotectStatus(postureToolOutput((1, both, "error"))) == .unavailable)
+        #expect(xprotectStatus(postureToolOutput(nil)) == .unavailable)
+        #expect(postureToolOutput((0, " \n", "")) == nil)
+    }
+
+    @Test("the heartbeat distinguishes confirmed protection, a complete miss and missing evidence")
+    func protectionReport() throws {
+        func check(_ status: XProtectStatus, labels: [String]? = [], extensions: [SysexEntry]? = []) throws -> DevicePostureCheck {
+            var snap = PostureSnapshot()
+            recordEndpointProtection(into: &snap, sysext: extensions, labels: labels, xprotect: status)
+            let report = makeDevicePostureReport(snapshot: snap, root: true, networkExtension: "not_configured")
+            return try #require(report.checks["endpoint_protection"])
+        }
+        let native = try check(.enabled, labels: nil, extensions: nil)
+        #expect(native.status == "pass")
+        #expect(native.value == "Apple XProtect")
+        #expect(native.detail.contains("launch and background scans"))
+        #expect(native.evidence.redactions.contains("raw_command_output"))
+        let defender = ["com.microsoft.fresno"]
+        #expect(try check(.enabled, labels: defender).value == "Apple XProtect, Microsoft Defender")
+        #expect(try check(.unavailable, labels: defender, extensions: nil).value == "Microsoft Defender")
+        let disabled = try check(.disabled, labels: ["com.apple.XProtect.daemon.scan"])
+        #expect(disabled.status == "finding")
+        #expect(disabled.value == "none")
+        #expect(disabled.severity == "high")
+        #expect(try check(.unsupported).status == "finding")
+        #expect(try check(.unavailable).status == "unavailable")
+        #expect(try check(.disabled, labels: nil).status == "unavailable")
+        #expect(try check(.disabled, extensions: nil).status == "unavailable")
     }
 
     @Test("password managers match bundle id or app name only")
