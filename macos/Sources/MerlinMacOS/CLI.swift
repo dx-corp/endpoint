@@ -12,6 +12,7 @@ import ArgumentParser
 import Dispatch
 import Foundation
 
+#if !DEIXIC_DISCOVER
 @main
 struct Merlin: ParsableCommand {
     static let configuration = CommandConfiguration(
@@ -22,6 +23,8 @@ struct Merlin: ParsableCommand {
                       MCPHookCommand.self, ManifestCommand.self, DiscoverCommand.self]
     )
 }
+
+#endif
 
 struct EnrollmentServiceCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
