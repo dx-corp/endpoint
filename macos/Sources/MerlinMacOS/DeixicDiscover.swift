@@ -7,13 +7,58 @@ import Foundation
 struct DeixicDiscover: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "deixic-discover",
-        abstract: "List locally configured AI tools for this user. No enrollment or upload."
+        abstract: "List local AI tools or check Mac security settings. No enrollment or upload."
     )
 
     @Flag(help: "Print the Endpoint discovery report as JSON.")
     var json = false
 
+    @Flag(help: "Check five Mac settings instead of reading AI configuration. macOS may contact Apple for updates.")
+    var security = false
+
+    private func checkMac() throws {
+        struct Check: Encodable {
+            let name: String
+            let observed: String
+            let result: String
+            let next: String
+        }
+        var checks: [Check] = []
+        func add(_ name: String, _ value: String, _ good: String, _ action: String) {
+            let unknown = ["unknown", "unavailable", ""].contains(value)
+            checks.append(Check(name: name, observed: value,
+                                result: unknown ? "Unknown" : value == good ? "OK" : "Review",
+                                next: unknown ? "Could not confirm. " + action : value == good ? "" : action))
+        }
+        func read(_ path: String, _ arguments: [String], _ parser: (String) -> String) -> String {
+            guard let r = shellOut(path, arguments), r.status == 0 else { return "unavailable" }
+            return parser(r.stdout + "\n" + r.stderr)
+        }
+        add("FileVault", read("/usr/bin/fdesetup", ["status"], parseFdesetup), "on",
+            "Check Privacy & Security → FileVault.")
+        add("Firewall", read("/usr/libexec/ApplicationFirewall/socketfilterfw", ["--getglobalstate"], parseFirewall), "enabled",
+            "Check Network → Firewall.")
+        add("Gatekeeper", read("/usr/sbin/spctl", ["--status"], parseSpctl), "enabled",
+            "Review app security settings with your administrator.")
+        add("System Integrity Protection", read("/usr/bin/csrutil", ["status"], parseCsrutil), "enabled",
+            "Ask your administrator to review system integrity.")
+        let updates = softwareUpdateSummary(cached: systemPendingUpdates()) {
+            shellOut("/usr/sbin/softwareupdate", ["--list"], timeout: 15)
+        }
+        add("Software Update", updates, "none available", "Check General → Software Update.")
+        if json {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            print(String(decoding: try encoder.encode(checks), as: UTF8.self))
+        } else {
+            print("Deixic  •  Mac security check")
+            for c in checks { print("[\(c.result)] \(c.name) — \(c.observed)  \(c.next)") }
+            print("Local snapshot only. Unknown checks need confirmation.")
+        }
+    }
+
     func run() throws {
+        if security { return try checkMac() }
         guard let home = ProcessInfo.processInfo.environment["HOME"], home.hasPrefix("/"), home != "/" else {
             throw ValidationError("Set HOME to the absolute path of your home directory.")
         }
