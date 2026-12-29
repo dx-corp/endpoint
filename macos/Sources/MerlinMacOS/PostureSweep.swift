@@ -80,6 +80,14 @@ func shellOut(_ path: String, _ args: [String], timeout: TimeInterval = 5) -> (s
     return (p.terminationStatus, String(decoding: outBox.data, as: UTF8.self), String(decoding: errBox.data, as: UTF8.self))
 }
 
+/// A failed inventory command can still write a partial list to stdout.
+func postureToolOutput(_ result: (status: Int32, stdout: String, stderr: String)?) -> String? {
+    guard let result, result.status == 0, !result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        return nil
+    }
+    return result.stdout
+}
+
 // MARK: - Parsers (pure)
 
 func parseCsrutil(_ out: String) -> String {
@@ -435,8 +443,8 @@ func capturePosture(expectedSysexTeams: [String] = []) -> PostureSnapshot {
     }
 
     // System extensions.
-    if let r = shellOut("/usr/bin/systemextensionsctl", ["list"]) {
-        let entries = parseSysextList(r.stdout)
+    let extensions = postureToolOutput(shellOut("/usr/bin/systemextensionsctl", ["list"])).map(parseSysextList)
+    if let entries = extensions {
         snap.values["sysext"] = "\(entries.count) extension(s)"
         for (key, detail) in sysextFindings(entries: entries, expectedTeams: expectedSysexTeams) {
             snap.findings[key] = detail
@@ -460,7 +468,7 @@ func capturePosture(expectedSysexTeams: [String] = []) -> PostureSnapshot {
         snap.values["profiles"] = "unavailable"
     }
 
-    capturePostureProducts(into: &snap)
+    capturePostureProducts(into: &snap, sysext: extensions)
 
     // Login hooks (should be none).
     let hooks = extractLoginHooks(path: "/Library/Preferences/com.apple.loginwindow.plist")
