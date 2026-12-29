@@ -5,13 +5,12 @@ import SwiftUI
 struct MerlinEndpointApp: App {
     @NSApplicationDelegateAdaptor(EndpointAppDelegate.self) private var appDelegate
     @StateObject private var session = EndpointSessionModel()
-    @StateObject private var updater = EndpointUpdaterModel()
     @StateObject private var enrollment = EndpointEnrollmentModel()
 
     var body: some Scene {
         // The primary scene presents device details on launch, including a fresh install.
         Window("Deixic Endpoint", id: "device-details") {
-            EndpointDetailView(model: appDelegate.model, session: session, updater: updater, enrollment: enrollment)
+            EndpointDetailView(model: appDelegate.model, session: session, updater: appDelegate.updater, enrollment: enrollment)
                 .onOpenURL { url in
                     enrollment.receive(url)
                     NSApp.activate(ignoringOtherApps: true)
@@ -21,9 +20,9 @@ struct MerlinEndpointApp: App {
         .windowResizability(.contentMinSize)
 
         MenuBarExtra {
-            EndpointPopover(model: appDelegate.model, session: session, updater: updater, enrollment: enrollment)
+            EndpointPopover(model: appDelegate.model, session: session, updater: appDelegate.updater, enrollment: enrollment)
         } label: {
-            EndpointMenuBarLabel(model: appDelegate.model)
+            EndpointMenuBarLabel(model: appDelegate.model, updater: appDelegate.updater)
         }
         .menuBarExtraStyle(.window)
 
@@ -32,16 +31,23 @@ struct MerlinEndpointApp: App {
 
 private struct EndpointMenuBarLabel: View {
     @ObservedObject var model: EndpointAppModel
+    @ObservedObject var updater: EndpointUpdaterModel
 
     var body: some View {
-        Label("Deixic Endpoint", systemImage: model.status?.enforcement == nil
-            ? "shield.lefthalf.filled" : "exclamationmark.shield.fill")
+        if model.status?.enforcement != nil {
+            Label("Deixic Endpoint", systemImage: "exclamationmark.shield.fill")
+        } else if updater.updatePending {
+            Label("Deixic Endpoint update available", systemImage: "arrow.down.circle.fill")
+        } else {
+            Label("Deixic Endpoint", systemImage: "shield.lefthalf.filled")
+        }
     }
 }
 
 @MainActor
 final class EndpointAppDelegate: NSObject, NSApplicationDelegate {
     let model: EndpointAppModel
+    let updater = EndpointUpdaterModel()
     private let installNotifications: () -> Void
     private var monitorTask: Task<Void, Never>?
 
@@ -58,6 +64,7 @@ final class EndpointAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard monitorTask == nil else { return }
+        updater.start()
         installNotifications()
         monitorTask = Task { [model] in await model.monitor() }
     }
@@ -111,7 +118,7 @@ struct EndpointPopover: View {
                 .help("Refresh device and session status")
                 .disabled(model.isRefreshing)
             }
-            Button("Check for updates…") { updater.checkForUpdates() }
+            Button(updater.buttonTitle) { updater.checkForUpdates() }
                 .disabled(!updater.isAvailable)
             Text("Uninstall keeps the workspace device record and local event data.")
                 .font(.caption).foregroundStyle(.secondary)

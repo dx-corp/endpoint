@@ -1,5 +1,6 @@
 import AppKit
 import MerlinClientCore
+import ServiceManagement
 import SwiftUI
 
 struct EndpointDetailView: View {
@@ -55,9 +56,10 @@ struct EndpointDetailView: View {
                 HStack {
                     Text(updater.status).font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Check for updates…") { updater.checkForUpdates() }
+                    Button(updater.buttonTitle) { updater.checkForUpdates() }
                         .disabled(!updater.isAvailable)
                 }
+                EndpointLoginItem()
             }
             .padding(28)
             .frame(maxWidth: 860)
@@ -187,6 +189,49 @@ struct EndpointDetailView: View {
                 }
             }
         }
+    }
+}
+
+/// The collector is a daemon, but Sparkle runs in the signed-in user's app.
+/// Only change login behavior in response to the user's own selection.
+private struct EndpointLoginItem: View {
+    @State private var status = SMAppService.mainApp.status
+    @State private var changeFailed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("Open Deixic Endpoint at login", isOn: Binding(
+                get: { status == .enabled || status == .requiresApproval },
+                set: setEnabled
+            ))
+            if status == .requiresApproval {
+                Button("Allow Deixic Endpoint in Login Items…") {
+                    SMAppService.openSystemSettingsLoginItems()
+                }
+            }
+            if changeFailed {
+                Text("Couldn’t change the login item. Check Login Items in System Settings.")
+                    .font(.caption)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            status = SMAppService.mainApp.status
+        }
+    }
+
+    private func setEnabled(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            changeFailed = false
+        } catch {
+            changeFailed = true
+        }
+        status = SMAppService.mainApp.status
     }
 }
 

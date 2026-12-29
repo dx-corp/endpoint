@@ -79,6 +79,10 @@ MERLIN_UPDATE_PUBLIC_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
   "$SCRIPT_DIR/build-app.sh"
 [ "$(plutil -extract SURequireSignedFeed raw "$TEMP_DIR/fixture.app/Contents/Info.plist")" = true ]
 [ "$(plutil -extract SUEnableAutomaticChecks raw "$TEMP_DIR/fixture.app/Contents/Info.plist")" = true ]
+[ "$(plutil -extract SUScheduledCheckInterval raw "$TEMP_DIR/fixture.app/Contents/Info.plist")" = 3600 ]
+[ "$(plutil -extract SUAutomaticallyUpdate raw "$TEMP_DIR/fixture.app/Contents/Info.plist")" = true ]
+[ "$(plutil -extract SUVerifyUpdateBeforeExtraction raw "$TEMP_DIR/fixture.app/Contents/Info.plist")" = true ]
+[ "$(plutil -extract SUEnableAutomaticChecks raw "$SCRIPT_DIR/EndpointApp.Info.plist")" = false ]
 
 # Use a version distinct from the source default. build-pkg verifies that
 # the compiled collector reports exactly the installer version.
