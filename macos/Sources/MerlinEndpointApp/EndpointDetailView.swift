@@ -200,14 +200,15 @@ private struct EndpointLoginItem: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Toggle("Open Deixic Endpoint at login", isOn: Binding(
-                get: { status == .enabled || status == .requiresApproval },
-                set: setEnabled
-            ))
             if status == .requiresApproval {
                 Button("Allow Deixic Endpoint in Login Items…") {
                     SMAppService.openSystemSettingsLoginItems()
                 }
+            }
+            if status == .enabled || status == .requiresApproval {
+                Button("Stop opening Deixic Endpoint at login") { setEnabled(false) }
+            } else {
+                Button("Open Deixic Endpoint at login") { setEnabled(true) }
             }
             if changeFailed {
                 Text("Couldn’t change the login item. Check Login Items in System Settings.")
