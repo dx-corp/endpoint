@@ -43,7 +43,7 @@ struct BackgroundUpdateCommand: ParsableCommand {
                 guard try Self.eligible(at: .beforeInstall) else { return }
                 print("Installing Deixic Endpoint \(update.version)")
                 guard shellOut("/usr/sbin/installer", ["-pkg", path, "-target", "/"], timeout: 900)?.status == 0,
-                      Self.installedVersion() == update.version
+                      Self.installedVersion(stage: "afterInstall", attempt: 1) == update.version
                 else { throw Failure.install }
                 print("Installed Deixic Endpoint \(update.version)")
             }
@@ -62,12 +62,13 @@ struct BackgroundUpdateCommand: ParsableCommand {
     // opt-out, GUI launch or competing upgrade during the delay still wins.
     static func eligible(at stage: BackgroundUpdate.Stage,
                          conditions: () throws -> Eligibility = readConditions,
-                         receipt: () -> String? = installedVersion,
-                         pause: () -> Void = { Thread.sleep(forTimeInterval: 1) }) throws -> Bool {
-        func read() throws -> Eligibility {
+                         receipt: () -> Result<String, ReceiptFailure> = readReceipt,
+                         uptime: TimeInterval = ProcessInfo.processInfo.systemUptime,
+                         pause: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }) throws -> Bool {
+        func read(_ number: Int) throws -> Eligibility {
             let initial = try conditions()
             guard initial == .ready else { return initial }
-            let version = receipt()
+            let version = installedVersion(stage: stage.rawValue, attempt: number, receipt: receipt)
             // A slow query must not leave a stale app or policy decision in
             // force when we hand off to Installer.
             if stage == .beforeInstall {
@@ -80,7 +81,7 @@ struct BackgroundUpdateCommand: ParsableCommand {
 
         func attempt(_ number: Int) throws -> Bool {
             do {
-                let state = try read()
+                let state = try read(number)
                 log.notice("\(stage.rawValue, privacy: .public) \(state.rawValue, privacy: .public)")
                 return state == .ready
             } catch let failure as ProbeFailure {
@@ -90,9 +91,16 @@ struct BackgroundUpdateCommand: ParsableCommand {
         }
 
         do { return try attempt(1) }
-        catch is ProbeFailure {
-            pause()
-            return try attempt(2)
+        catch let first as ProbeFailure {
+            pause(1)
+            do { return try attempt(2) }
+            catch ProbeFailure.receiptUnavailable where first == .receiptUnavailable && stage == .beforeFeed && uptime < 3600 {
+                // The first hourly interval can overlap a busy login. Give it
+                // one chance to settle, before fetching or staging anything.
+                log.notice("beforeFeed receiptUnavailable startup retry in 60s")
+                pause(60)
+                return try attempt(3)
+            }
         }
     }
 
@@ -108,13 +116,41 @@ struct BackgroundUpdateCommand: ParsableCommand {
         return .ready
     }
 
-    private static func installedVersion() -> String? {
-        // The receipt service can exceed the five-second posture command budget.
-        guard let receipt = shellOut("/usr/sbin/pkgutil", ["--pkg-info-plist", "com.evalops.merlin.sensor"], timeout: 15),
-              receipt.status == 0,
-              let plist = try? PropertyListSerialization.propertyList(from: Data(receipt.stdout.utf8), format: nil)
-                as? [String: Any] else { return nil }
-        return plist["pkg-version"] as? String
+    // Only fixed reason names and numeric codes are safe to log publicly.
+    enum ReceiptFailure: Error, Equatable {
+        case launchFailed(Int), timedOut, signaled(Int32), nonzeroExit(Int32), invalidPlist, missingVersion
+    }
+
+    private static func readReceipt() -> Result<String, ReceiptFailure> {
+        parseReceipt(shellOutResult("/usr/sbin/pkgutil", ["--pkg-info-plist", "com.evalops.merlin.sensor"], timeout: 15))
+    }
+
+    static func parseReceipt(_ result: ShellOutcome) -> Result<String, ReceiptFailure> {
+        switch result {
+        case .launchFailed(let code): return .failure(.launchFailed(code))
+        case .timedOut: return .failure(.timedOut)
+        case .completed(let status, let stdout, _, let signaled):
+            if signaled { return .failure(.signaled(status)) }
+            guard status == 0 else { return .failure(.nonzeroExit(status)) }
+            guard let plist = try? PropertyListSerialization.propertyList(from: Data(stdout.utf8), format: nil)
+                as? [String: Any] else { return .failure(.invalidPlist) }
+            guard let version = plist["pkg-version"] as? String, !version.isEmpty else { return .failure(.missingVersion) }
+            return .success(version)
+        }
+    }
+
+    private static func installedVersion(stage: String, attempt: Int,
+                                         receipt: () -> Result<String, ReceiptFailure> = readReceipt) -> String? {
+        let start = DispatchTime.now().uptimeNanoseconds
+        let result = receipt()
+        let elapsedMS = (DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
+        let outcome: String
+        switch result {
+        case .success: outcome = "ok"
+        case .failure(let failure): outcome = String(describing: failure)
+        }
+        log.notice("\(stage, privacy: .public) receipt attempt=\(attempt, privacy: .public) outcome=\(outcome, privacy: .public) elapsedMs=\(elapsedMS, privacy: .public)")
+        return try? result.get()
     }
 
     // Use only the OS client with no curlrc. Bound the pipe as well as the

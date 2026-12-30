@@ -72,6 +72,94 @@ struct BackgroundUpdateTests {
         }
     }
 
+    @Test func receiptDiagnosticsDistinguishCommandAndDataFailures() throws {
+        let parse = BackgroundUpdateCommand.parseReceipt
+        let missing = shellOutResult("/nonexistent/merlin-pkgutil", [], timeout: 1)
+        guard case .failure(.launchFailed) = parse(missing) else {
+            Issue.record("Expected a launch error")
+            return
+        }
+        #expect(parse(shellOutResult("/bin/sleep", ["3"], timeout: 0.1)) == .failure(.timedOut))
+        #expect(parse(shellOutResult("/usr/bin/false", [], timeout: 5)) == .failure(.nonzeroExit(1)))
+        let terminated = ShellOutcome.completed(status: 15, stdout: "", stderr: "", signaled: true)
+        #expect(parse(terminated) == .failure(.signaled(15)))
+        #expect(parse(.completed(status: 0, stdout: "<broken", stderr: "")) == .failure(.invalidPlist))
+        for value in ["", "0.1.15"] {
+            let data = try PropertyListSerialization.data(fromPropertyList: ["pkg-version": value], format: .xml, options: 0)
+            let result = parse(.completed(status: 0, stdout: String(decoding: data, as: UTF8.self), stderr: ""))
+            #expect(result == (value.isEmpty ? .failure(.missingVersion) : .success(value)))
+        }
+    }
+
+    @Test func delayedStartupReadRecoversBeforeFetchingOnce() throws {
+        var pauses: [TimeInterval] = []
+        var reads = 0
+        var requests: [String] = []
+        var installs = 0
+        try BackgroundUpdate.check(key: signer.publicKey, installed: "0.1.10", system: "15.0", eligible: { stage in
+            try BackgroundUpdateCommand.eligible(at: stage, conditions: { .ready }, receipt: {
+                reads += 1
+                return reads <= 2 ? .failure(.timedOut) : .success(merlinAgentVersion)
+            }, uptime: 660, pause: { seconds in
+                #expect(requests.isEmpty)
+                pauses.append(seconds)
+            })
+        }, download: { request, _ in
+            requests.append(request)
+            return request == BackgroundUpdate.feedURL ? try feed() : package
+        }, install: { _, _ in installs += 1 })
+        #expect(pauses == [1, 60])
+        #expect(reads == 4)
+        #expect(requests == [BackgroundUpdate.feedURL, url])
+        #expect(installs == 1)
+    }
+
+    @Test func delayedRetryIsBoundedAndOnlyBeforeTheFirstHourlyCheck() {
+        for stage in [BackgroundUpdate.Stage.beforeFeed, .afterDownload, .beforeInstall] {
+            for uptime: TimeInterval in [660, 3600] {
+                var pauses: [TimeInterval] = []
+                var reads = 0
+                #expect(throws: BackgroundUpdateCommand.ProbeFailure.receiptUnavailable) {
+                    _ = try BackgroundUpdateCommand.eligible(at: stage, conditions: { .ready }, receipt: {
+                        reads += 1
+                        return .failure(.timedOut)
+                    }, uptime: uptime, pause: { pauses.append($0) })
+                }
+                let delayed = stage == .beforeFeed && uptime < 3600
+                #expect(pauses == (delayed ? [1, 60] : [1]))
+                #expect(reads == (delayed ? 3 : 2))
+            }
+        }
+    }
+
+    @Test func mixedProbeFailuresDoNotTriggerStartupDelay() {
+        var checks = 0
+        var pauses: [TimeInterval] = []
+        #expect(throws: BackgroundUpdateCommand.ProbeFailure.receiptUnavailable) {
+            _ = try BackgroundUpdateCommand.eligible(at: .beforeFeed, conditions: {
+                checks += 1
+                if checks == 1 { throw BackgroundUpdateCommand.ProbeFailure.processesUnavailable }
+                return .ready
+            }, receipt: { .failure(.timedOut) }, uptime: 660, pause: { pauses.append($0) })
+        }
+        #expect(pauses == [1])
+    }
+
+    @Test func delayedRetryHonorsOptOutAppLaunchAndCompetingUpgrade() throws {
+        for state in [BackgroundUpdateCommand.Eligibility.disabled, .appRunning, .ready] {
+            var delayed = false
+            var reads = 0
+            let eligible = try BackgroundUpdateCommand.eligible(at: .beforeFeed, conditions: {
+                delayed ? state : .ready
+            }, receipt: {
+                reads += 1
+                return delayed ? .success("different") : .failure(.missingVersion)
+            }, uptime: 660, pause: { delayed = $0 == 60 })
+            #expect(delayed && !eligible)
+            #expect(reads == (state == .ready ? 3 : 2))
+        }
+    }
+
     @Test func recoversMissingReceiptAfterDownloadWithoutRefetching() throws {
         var stages: [BackgroundUpdate.Stage] = []
         var requests: [String] = []
@@ -80,8 +168,8 @@ struct BackgroundUpdateTests {
                                    eligible: { stage in
             try BackgroundUpdateCommand.eligible(at: stage, conditions: { .ready }, receipt: {
                 stages.append(stage)
-                return stages.count == 2 ? nil : merlinAgentVersion
-            }, pause: {})
+                return stages.count == 2 ? .failure(.missingVersion) : .success(merlinAgentVersion)
+            }, pause: { _ in })
         }, download: { request, _ in
             requests.append(request)
             return request == BackgroundUpdate.feedURL ? try feed() : package
@@ -98,7 +186,7 @@ struct BackgroundUpdateTests {
                 _ = try BackgroundUpdateCommand.eligible(at: .beforeInstall, conditions: {
                     reads += 1
                     throw failure
-                }, pause: {})
+                }, pause: { _ in })
             }
             #expect(reads == 2)
         }
@@ -106,8 +194,8 @@ struct BackgroundUpdateTests {
         #expect(throws: BackgroundUpdateCommand.ProbeFailure.receiptUnavailable) {
             _ = try BackgroundUpdateCommand.eligible(at: .beforeInstall, conditions: { .ready }, receipt: {
                 receipts += 1
-                return nil
-            }, pause: {})
+                return .failure(.invalidPlist)
+            }, pause: { _ in })
         }
         #expect(receipts == 2)
     }
@@ -122,8 +210,8 @@ struct BackgroundUpdateTests {
                     return state
                 }, receipt: {
                     reads += 1
-                    return transient && retries == 0 ? nil : "different"
-                }, pause: { retries += 1 })
+                    return transient && retries == 0 ? .failure(.timedOut) : .success("different")
+                }, pause: { _ in retries += 1 })
                 #expect(!eligible)
                 #expect(retries == (transient ? 1 : 0))
                 #expect(reads == retries + (state == .ready ? 1 : 0))
@@ -136,8 +224,8 @@ struct BackgroundUpdateTests {
             var current = BackgroundUpdateCommand.Eligibility.ready
             let eligible = try BackgroundUpdateCommand.eligible(at: .beforeInstall, conditions: { current }, receipt: {
                 current = state
-                return merlinAgentVersion
-            }, pause: { Issue.record("A deliberate deferral should not retry") })
+                return .success(merlinAgentVersion)
+            }, pause: { _ in Issue.record("A deliberate deferral should not retry") })
             #expect(!eligible)
         }
     }
