@@ -4,6 +4,7 @@ import CryptoKit
 import Darwin
 import Foundation
 import MerlinClientCore
+import OSLog
 
 /// Invoked once per launchd interval. No IPC, arguments, workspace credentials,
 /// user defaults or network-supplied commands enter this install path.
@@ -15,6 +16,7 @@ struct BackgroundUpdateCommand: ParsableCommand {
 
     private typealias Failure = BackgroundUpdate.Failure
     private static let base = "/Library/Application Support/Merlin"
+    private static let log = Logger(subsystem: "com.evalops.merlin.update", category: "eligibility")
 
     func run() throws {
         guard geteuid() == 0,
@@ -27,7 +29,7 @@ struct BackgroundUpdateCommand: ParsableCommand {
         let os = ProcessInfo.processInfo.operatingSystemVersion
         try BackgroundUpdate.check(key: key, installed: merlinAgentVersion,
                                    system: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)",
-                                   eligible: Self.eligible, download: Self.download) { update, bytes in
+                                   eligible: { try Self.eligible(at: $0) }, download: Self.download) { update, bytes in
             try Self.withPackage(bytes) { path in
                 guard let signature = shellOut("/usr/sbin/pkgutil", ["--check-signature", path], timeout: 90),
                       signature.status == 0,
@@ -38,7 +40,7 @@ struct BackgroundUpdateCommand: ParsableCommand {
                                                      certificateChain: signature.stdout, team: team)
                 else { throw Failure.untrustedInstaller }
                 // A manual upgrade, removal or GUI launch may have won the race.
-                guard Self.eligible() else { return }
+                guard try Self.eligible(at: .beforeInstall) else { return }
                 print("Installing Deixic Endpoint \(update.version)")
                 guard shellOut("/usr/sbin/installer", ["-pkg", path, "-target", "/"], timeout: 900)?.status == 0,
                       Self.installedVersion() == update.version
@@ -48,17 +50,67 @@ struct BackgroundUpdateCommand: ParsableCommand {
         }
     }
 
-    private static func eligible() -> Bool {
+    enum Eligibility: String {
+        case ready, disabled, appRunning, receiptChanged
+    }
+
+    enum ProbeFailure: String, Error {
+        case policyUnavailable, processesUnavailable, receiptUnavailable
+    }
+
+    // Only retry an inconclusive read. Recheck the entire decision so an
+    // opt-out, GUI launch or competing upgrade during the delay still wins.
+    static func eligible(at stage: BackgroundUpdate.Stage,
+                         conditions: () throws -> Eligibility = readConditions,
+                         receipt: () -> String? = installedVersion,
+                         pause: () -> Void = { Thread.sleep(forTimeInterval: 1) }) throws -> Bool {
+        func read() throws -> Eligibility {
+            let initial = try conditions()
+            guard initial == .ready else { return initial }
+            let version = receipt()
+            // A slow query must not leave a stale app or policy decision in
+            // force when we hand off to Installer.
+            if stage == .beforeInstall {
+                let current = try conditions()
+                guard current == .ready else { return current }
+            }
+            guard let version, !version.isEmpty else { throw ProbeFailure.receiptUnavailable }
+            return version == merlinAgentVersion ? .ready : .receiptChanged
+        }
+
+        func attempt(_ number: Int) throws -> Bool {
+            do {
+                let state = try read()
+                log.notice("\(stage.rawValue, privacy: .public) \(state.rawValue, privacy: .public)")
+                return state == .ready
+            } catch let failure as ProbeFailure {
+                log.notice("\(stage.rawValue, privacy: .public) \(failure.rawValue, privacy: .public) attempt \(number)")
+                throw failure
+            }
+        }
+
+        do { return try attempt(1) }
+        catch is ProbeFailure {
+            pause()
+            return try attempt(2)
+        }
+    }
+
+    private static func readConditions() throws -> Eligibility {
         var info = stat()
-        guard lstat(base + "/disable-background-updates", &info) == -1, errno == ENOENT else { return false }
+        if lstat(base + "/disable-background-updates", &info) == 0 { return .disabled }
+        guard errno == ENOENT else { throw ProbeFailure.policyUnavailable }
         let pids = allPids()
-        return !pids.isEmpty
-            && !pids.contains(where: { pidPath($0) == "/Applications/Deixic Endpoint.app/Contents/MacOS/MerlinEndpointApp" })
-            && installedVersion() == merlinAgentVersion
+        guard !pids.isEmpty else { throw ProbeFailure.processesUnavailable }
+        if pids.contains(where: { pidPath($0) == "/Applications/Deixic Endpoint.app/Contents/MacOS/MerlinEndpointApp" }) {
+            return .appRunning
+        }
+        return .ready
     }
 
     private static func installedVersion() -> String? {
-        guard let receipt = shellOut("/usr/sbin/pkgutil", ["--pkg-info-plist", "com.evalops.merlin.sensor"]),
+        // The receipt service can exceed the five-second posture command budget.
+        guard let receipt = shellOut("/usr/sbin/pkgutil", ["--pkg-info-plist", "com.evalops.merlin.sensor"], timeout: 15),
               receipt.status == 0,
               let plist = try? PropertyListSerialization.propertyList(from: Data(receipt.stdout.utf8), format: nil)
                 as? [String: Any] else { return nil }

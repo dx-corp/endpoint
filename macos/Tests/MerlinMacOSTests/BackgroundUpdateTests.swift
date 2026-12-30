@@ -28,7 +28,7 @@ struct BackgroundUpdateTests {
         var requests: [String] = []
         var installed: [String] = []
         try BackgroundUpdate.check(key: signer.publicKey, installed: "0.1.9", system: "13.0.0",
-                                   eligible: { true }, download: { request, limit in
+                                   eligible: { _ in true }, download: { request, limit in
             requests.append(request)
             if request == BackgroundUpdate.feedURL { return xml }
             #expect(limit == package.count)
@@ -54,13 +54,91 @@ struct BackgroundUpdateTests {
             var eligible = !openInitially
             var requests = 0
             try BackgroundUpdate.check(key: signer.publicKey, installed: "0.1.10", system: "15.0",
-                                       eligible: { eligible }, download: { request, _ in
+                                       eligible: { _ in eligible }, download: { request, _ in
                 requests += 1
                 if request == BackgroundUpdate.feedURL { return try feed() }
                 eligible = false
                 return package
             }, install: { _, _ in Issue.record("Unexpected install") })
             #expect(requests == (openInitially ? 0 : 2))
+        }
+    }
+
+    @Test func fastReceiptHelperCompletionPreservesOutput() throws {
+        for _ in 0..<10 {
+            let result = try #require(shellOut("/bin/echo", ["example-version"]))
+            #expect(result.status == 0)
+            #expect(result.stdout == "example-version\n")
+        }
+    }
+
+    @Test func recoversMissingReceiptAfterDownloadWithoutRefetching() throws {
+        var stages: [BackgroundUpdate.Stage] = []
+        var requests: [String] = []
+        var installs = 0
+        try BackgroundUpdate.check(key: signer.publicKey, installed: "0.1.10", system: "15.0",
+                                   eligible: { stage in
+            try BackgroundUpdateCommand.eligible(at: stage, conditions: { .ready }, receipt: {
+                stages.append(stage)
+                return stages.count == 2 ? nil : merlinAgentVersion
+            }, pause: {})
+        }, download: { request, _ in
+            requests.append(request)
+            return request == BackgroundUpdate.feedURL ? try feed() : package
+        }, install: { _, _ in installs += 1 })
+        #expect(stages == [.beforeFeed, .afterDownload, .afterDownload])
+        #expect(requests == [BackgroundUpdate.feedURL, url])
+        #expect(installs == 1)
+    }
+
+    @Test func persistentReadFailureStopsTheRun() {
+        for failure in [BackgroundUpdateCommand.ProbeFailure.policyUnavailable, .processesUnavailable] {
+            var reads = 0
+            #expect(throws: failure) {
+                _ = try BackgroundUpdateCommand.eligible(at: .beforeInstall, conditions: {
+                    reads += 1
+                    throw failure
+                }, pause: {})
+            }
+            #expect(reads == 2)
+        }
+        var receipts = 0
+        #expect(throws: BackgroundUpdateCommand.ProbeFailure.receiptUnavailable) {
+            _ = try BackgroundUpdateCommand.eligible(at: .beforeInstall, conditions: { .ready }, receipt: {
+                receipts += 1
+                return nil
+            }, pause: {})
+        }
+        #expect(receipts == 2)
+    }
+
+    @Test func retryHonorsNewDeferralsAndNeverRetriesThem() throws {
+        for state in [BackgroundUpdateCommand.Eligibility.ready, .disabled, .appRunning] {
+            for transient in [true, false] {
+                var reads = 0
+                var retries = 0
+                let eligible = try BackgroundUpdateCommand.eligible(at: .beforeInstall, conditions: {
+                    if transient && retries == 0 { return .ready }
+                    return state
+                }, receipt: {
+                    reads += 1
+                    return transient && retries == 0 ? nil : "different"
+                }, pause: { retries += 1 })
+                #expect(!eligible)
+                #expect(retries == (transient ? 1 : 0))
+                #expect(reads == retries + (state == .ready ? 1 : 0))
+            }
+        }
+    }
+
+    @Test func lateOptOutOrAppLaunchDuringReceiptReadStopsInstaller() throws {
+        for state in [BackgroundUpdateCommand.Eligibility.disabled, .appRunning] {
+            var current = BackgroundUpdateCommand.Eligibility.ready
+            let eligible = try BackgroundUpdateCommand.eligible(at: .beforeInstall, conditions: { current }, receipt: {
+                current = state
+                return merlinAgentVersion
+            }, pause: { Issue.record("A deliberate deferral should not retry") })
+            #expect(!eligible)
         }
     }
 
@@ -75,7 +153,7 @@ struct BackgroundUpdateTests {
                      try feed(replacing: "installationType=\"package\"", with: "installationType=\"application\"")] {
             #expect(throws: BackgroundUpdate.Failure.self) {
                 try BackgroundUpdate.check(key: signer.publicKey, installed: "0.1.10", system: "14.0",
-                                           eligible: { true }, download: { request, _ in
+                                           eligible: { _ in true }, download: { request, _ in
                     #expect(request == BackgroundUpdate.feedURL)
                     return data
                 }, install: { _, _ in Issue.record("Unexpected install") })
@@ -88,7 +166,7 @@ struct BackgroundUpdateTests {
         for bytes in [nil, Data(package.dropLast()), Data(repeating: 0, count: package.count)] {
             #expect(throws: BackgroundUpdate.Failure.self) {
                 try BackgroundUpdate.check(key: signer.publicKey, installed: "0.1.10", system: "14.0",
-                                           eligible: { true }, download: { request, _ in
+                                           eligible: { _ in true }, download: { request, _ in
                     if request == BackgroundUpdate.feedURL { return xml }
                     guard let bytes else { throw BackgroundUpdate.Failure.transfer }
                     return bytes

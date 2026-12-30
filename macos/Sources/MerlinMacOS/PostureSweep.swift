@@ -52,6 +52,10 @@ func shellOut(_ path: String, _ args: [String], timeout: TimeInterval = 5) -> (s
     let errPipe = Pipe()
     p.standardOutput = outPipe
     p.standardError = errPipe
+    // A fast child can exit before we even start the pipe readers. Register
+    // before launch so we never miss completion and report a false timeout.
+    let done = DispatchSemaphore(value: 0)
+    p.terminationHandler = { _ in done.signal() }
     do {
         try p.run()
     } catch {
@@ -70,8 +74,6 @@ func shellOut(_ path: String, _ args: [String], timeout: TimeInterval = 5) -> (s
         errBox.data = errPipe.fileHandleForReading.readDataToEndOfFile()
         drained.leave()
     }
-    let done = DispatchSemaphore(value: 0)
-    p.terminationHandler = { _ in done.signal() }
     if done.wait(timeout: .now() + timeout) == .timedOut {
         p.terminate()
         return nil

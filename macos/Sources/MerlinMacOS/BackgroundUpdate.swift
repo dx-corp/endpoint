@@ -18,15 +18,17 @@ struct BackgroundUpdate {
     private let signature: Data
     private let key: Curve25519.Signing.PublicKey
 
+    enum Stage: String { case beforeFeed, afterDownload, beforeInstall }
+
     static func check(key: Curve25519.Signing.PublicKey, installed: String, system: String,
-                      eligible: () -> Bool, download: (String, Int) throws -> Data,
+                      eligible: (Stage) throws -> Bool, download: (String, Int) throws -> Data,
                       install: (BackgroundUpdate, Data) throws -> Void) throws {
-        guard eligible() else { return }
+        guard try eligible(.beforeFeed) else { return }
         let feed = try download(feedURL, feedLimit)
         guard let update = try available(in: feed, key: key, installed: installed, system: system) else { return }
         let package = try download(update.url, update.size)
         try update.verify(package)
-        guard eligible() else { return }
+        guard try eligible(.afterDownload) else { return }
         try install(update, package)
     }
 
