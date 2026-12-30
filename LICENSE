@@ -11,12 +11,22 @@ EvalOps, Inc.
 
 Licensed Work:
 
-The Licensed Work is EvalOps Mono (Deixic), including all source code and associated files
-made available in this repository, and is Copyright (c) 2026 EvalOps, Inc.
+The Licensed Work is the Deixic Endpoint agent as distributed in
+https://github.com/dx-corp/endpoint, including its accompanying files,
+Copyright (c) 2026 EvalOps, Inc. Separately licensed third-party materials
+remain subject to their own terms.
 
 Additional Use Grant:
 
-None
+You may make production use of the Licensed Work, including modified versions,
+at no charge on any number of devices solely for your own internal operations
+on devices you own or manage for those operations.
+
+This grant does not authorize you to sell, resell, sublicense, or otherwise
+offer production rights to third parties, to include the Licensed Work in a
+product or service for third parties, or to use it to monitor, manage, or
+secure devices on behalf of third parties, whether for a fee or free of charge.
+This grant does not limit any rights otherwise granted by this License.
 
 Change Date:
 
