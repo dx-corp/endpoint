@@ -18,6 +18,18 @@ package="$work/Merlin-0.1.3.pkg"
 printf 'fixture package bytes\n' > "$package"
 bash "$script_dir/build-appcast.sh" 0.1.3 "$package" "$work/appcast.xml"
 [[ -s "$work/appcast.xml" ]]
+# Consume the publisher's signed output with the same verifier as launchd.
+cp "$script_dir/../Sources/MerlinMacOS/BackgroundUpdate.swift" "$work/read-feed.swift"
+cat >> "$work/read-feed.swift" <<'SWIFT'
+let fixtureKey = try Curve25519.Signing.PublicKey(rawRepresentation: Data(base64Encoded: CommandLine.arguments[1])!)
+let fixtureFeed = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
+guard let update = try BackgroundUpdate.available(in: fixtureFeed, key: fixtureKey,
+                                                 installed: "0.1.2", system: "13.0"),
+      update.version == "0.1.3" else { exit(1) }
+try update.verify(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[3])))
+SWIFT
+swift -module-cache-path "$work/swift-module-cache" "$work/read-feed.swift" \
+  "$MERLIN_UPDATE_PUBLIC_KEY" "$work/appcast.xml" "$package"
 if MERLIN_UPDATE_PUBLIC_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
   bash "$script_dir/build-appcast.sh" 0.1.3 "$package" "$work/wrong-key.xml"; then
   echo 'Wrong configured update public key was accepted.' >&2; exit 1

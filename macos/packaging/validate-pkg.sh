@@ -30,6 +30,7 @@ LAUNCHER="$PAYLOAD_ROOT/Library/Application Support/Merlin/bin/merlin-launcher"
 RULES="$PAYLOAD_ROOT/Library/Application Support/Merlin/rules/rules.yaml"
 PLIST="$PAYLOAD_ROOT/Library/LaunchDaemons/com.evalops.merlin.plist"
 ENROLLMENT_PLIST="$PAYLOAD_ROOT/Library/LaunchDaemons/com.evalops.merlin.enrollment.plist"
+UPDATE_PLIST="$PAYLOAD_ROOT/Library/LaunchDaemons/com.evalops.merlin.update.plist"
 CONFIGURE="$PAYLOAD_ROOT/usr/local/sbin/merlin-configure"
 UNINSTALLER="$PAYLOAD_ROOT/usr/local/sbin/merlin-uninstall"
 
@@ -57,6 +58,12 @@ if [ ! -L "$BIN" ] || [ "$(readlink "$BIN")" != ../MerlinCollector.app/Contents/
 fi
 [ "$(plutil -extract CFBundleIdentifier raw "$COLLECTOR_APP/Contents/Info.plist")" = com.evalops.merlin.collector ]
 codesign --verify --strict --verbose=2 "$COLLECTOR_APP"
+if [ -e "$UPDATE_PLIST" ] || [ "${MERLIN_RELEASE_MODE:-development}" = candidate ] || [ "${MERLIN_RELEASE_MODE:-development}" = production ]; then
+  cmp "$UPDATE_PLIST" "$(dirname "$0")/com.evalops.merlin.update.plist"
+  update_key=$(plutil -extract MerlinUpdatePublicKey raw "$COLLECTOR_APP/Contents/Info.plist")
+  [ -n "$update_key" ] && [ "$update_key" = "$(plutil -extract SUPublicEDKey raw "$APP/Contents/Info.plist")" ] ||
+    { printf '%s\n' 'Collector and menu-bar app must use the same update key.' >&2; exit 65; }
+fi
 if [ "${MERLIN_REQUIRE_COLLECTOR_PROFILE:-0}" = "1" ]; then
   [ -f "$COLLECTOR_APP/Contents/embedded.provisionprofile" ] ||
     { printf '%s\n' 'collector bundle has no embedded provisioning profile' >&2; exit 65; }

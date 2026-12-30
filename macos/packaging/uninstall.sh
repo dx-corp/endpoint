@@ -19,6 +19,8 @@ done
 
 if [ "$deferred" = true ]; then /bin/sleep 3; fi
 
+launchctl bootout system/com.evalops.merlin.update >/dev/null 2>&1 || true
+rm -f /Library/LaunchDaemons/com.evalops.merlin.update.plist
 launchctl bootout system/com.evalops.merlin >/dev/null 2>&1 || true
 launchctl bootout system/com.evalops.merlin.enrollment >/dev/null 2>&1 || true
 rm -f /Library/LaunchDaemons/com.evalops.merlin.plist /Library/LaunchDaemons/com.evalops.merlin.enrollment.plist /usr/local/sbin/merlin-configure

@@ -98,6 +98,14 @@ install -m 755 "$SOURCE_BIN" "$COLLECTOR_APP/Contents/MacOS/merlin-macos"
 install -m 644 "$SCRIPT_DIR/Collector.Info.plist" "$COLLECTOR_APP/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$VERSION" "$COLLECTOR_APP/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$COLLECTOR_APP/Contents/Info.plist"
+if [ "$MODE" = production ] || [ "$MODE" = candidate ]; then
+  # The installed, signed collector owns the trust anchor. Never source it
+  # from a user preference or an app in a user-writable directory.
+  [ "$MERLIN_UPDATE_FEED_URL" = https://github.com/dx-corp/endpoint/releases/latest/download/appcast.xml ] ||
+    { printf '%s\n' 'Unexpected background update feed.' >&2; exit 65; }
+  plutil -insert MerlinUpdatePublicKey -string "$MERLIN_UPDATE_PUBLIC_KEY" "$COLLECTOR_APP/Contents/Info.plist"
+  install -m 644 "$SCRIPT_DIR/com.evalops.merlin.update.plist" "$ROOT_DIR/Library/LaunchDaemons/com.evalops.merlin.update.plist"
+fi
 ln -s ../MerlinCollector.app/Contents/MacOS/merlin-macos "$ROOT_DIR/Library/Application Support/Merlin/bin/merlin-macos"
 install -m 755 "$SCRIPT_DIR/merlin-launcher.sh" "$ROOT_DIR/Library/Application Support/Merlin/bin/merlin-launcher"
 install -m 644 "$REPO_DIR/rules/content/macos-lolbins.yaml" "$ROOT_DIR/Library/Application Support/Merlin/rules/rules.yaml"

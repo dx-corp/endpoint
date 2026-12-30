@@ -26,7 +26,7 @@ collector="$BASE_DIR/MerlinCollector.app/Contents/MacOS/merlin-macos"
 /usr/sbin/chown root:wheel /Library/Logs/Merlin/merlin.log
 /bin/chmod 600 /Library/Logs/Merlin/merlin.log
 
-# Both jobs use RunAtLoad. Restarting them immediately triggers launchd throttling.
+# The services use RunAtLoad. Restarting them immediately triggers launchd throttling.
 /bin/launchctl bootstrap system /Library/LaunchDaemons/com.evalops.merlin.enrollment.plist
 
 # The generic package intentionally carries no credentials. MDM may install a
@@ -37,6 +37,17 @@ if [ -f "$CONFIG_PATH" ] && [ ! -L "$CONFIG_PATH" ]; then
     /bin/launchctl bootstrap system /Library/LaunchDaemons/com.evalops.merlin.plist
   else
     printf '%s\n' 'Deixic Endpoint package installed, but the existing configuration is invalid; service was not started.' >&2
+  fi
+fi
+
+# Restore the normal services first. Leave an existing update job loaded as
+# it may be the parent of this installer. launchd uses the new binary next run.
+UPDATE_PLIST=/Library/LaunchDaemons/com.evalops.merlin.update.plist
+if [ -f "$UPDATE_PLIST" ] && [ ! -L "$UPDATE_PLIST" ]; then
+  /usr/sbin/chown root:wheel "$UPDATE_PLIST"
+  /bin/chmod 644 "$UPDATE_PLIST"
+  if ! /bin/launchctl print system/com.evalops.merlin.update >/dev/null 2>&1; then
+    /bin/launchctl bootstrap system "$UPDATE_PLIST"
   fi
 fi
 
