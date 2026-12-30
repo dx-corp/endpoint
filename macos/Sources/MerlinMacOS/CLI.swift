@@ -20,7 +20,7 @@ struct Merlin: ParsableCommand {
         abstract: "Deixic Endpoint: endpoint telemetry and policy enforcement for macOS",
         version: merlinAgentVersion,
         subcommands: [RunCommand.self, EnrollmentServiceCommand.self, CheckCommand.self, PostureCommand.self, GenHashCommand.self,
-                      MCPHookCommand.self, ManifestCommand.self, DiscoverCommand.self]
+                      MCPHookCommand.self, ManifestCommand.self, DiscoverCommand.self, BackgroundUpdateCommand.self]
     )
 }
 

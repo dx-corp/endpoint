@@ -20,15 +20,36 @@ mock_mode() {
   case "$*" in *MerlinCollector.app*|*bin/merlin-macos*) exit 1 ;; esac
 }
 mock_launchctl() {
+  if [ "$1" = print ]; then
+    [ "$2" = system/com.evalops.merlin.update ] && [ "$updater_loaded" = true ]
+    return
+  fi
   [ "$1" = bootstrap ] && [ "$2" = system ] || exit 1
   basename "$3"
 }
 ( . "$TEMP_DIR/postinstall" ) > "$TEMP_DIR/jobs"
 [ "$(cat "$TEMP_DIR/jobs")" = com.evalops.merlin.enrollment.plist ]
+updater_loaded=false
+mkdir -p "$TEMP_DIR/Library/LaunchDaemons"
+job="$SCRIPT_DIR/com.evalops.merlin.update.plist"
+cp "$job" "$TEMP_DIR/Library/LaunchDaemons/"
+( . "$TEMP_DIR/postinstall" ) > "$TEMP_DIR/jobs"
+[ "$(cat "$TEMP_DIR/jobs")" = "com.evalops.merlin.enrollment.plist
+com.evalops.merlin.update.plist" ]
+updater_loaded=true
 touch "$fixture/config.plist"
 ( . "$TEMP_DIR/postinstall" ) > "$TEMP_DIR/jobs"
 [ "$(cat "$TEMP_DIR/jobs")" = "com.evalops.merlin.enrollment.plist
 com.evalops.merlin.plist" ]
+[ "$(plutil -extract Label raw "$job")" = com.evalops.merlin.update ]
+[ "$(plutil -extract StartInterval raw "$job")" = 3600 ]
+[ "$(plutil -extract ProgramArguments.0 raw "$job")" = "/Library/Application Support/Merlin/MerlinCollector.app/Contents/MacOS/merlin-macos" ]
+[ "$(plutil -extract ProgramArguments.1 raw "$job")" = background-update ]
+if grep -q 'com.evalops.merlin.update' "$SCRIPT_DIR/scripts/preinstall"; then
+  echo 'preinstall must leave the running updater alive' >&2; exit 1
+fi
+grep -Fq 'bootout system/com.evalops.merlin.update ' "$SCRIPT_DIR/uninstall.sh"
+grep -Fq '/Library/LaunchDaemons/com.evalops.merlin.update.plist' "$SCRIPT_DIR/uninstall.sh"
 for job in "$SCRIPT_DIR"/com.evalops.merlin*.plist; do
   [ "$(plutil -extract RunAtLoad raw "$job")" = true ]
 done
@@ -48,7 +69,7 @@ if MERLIN_CONFIG_PATH=$TEMP_DIR/config.plist MERLIN_CONFIG_OWNER_UID=$(id -u) \
   exit 1
 fi
 
-for launchd_plist in "$SCRIPT_DIR/com.evalops.merlin.plist" "$SCRIPT_DIR/com.evalops.merlin.enrollment.plist"; do
+for launchd_plist in "$SCRIPT_DIR"/com.evalops.merlin*.plist; do
   if grep -Eq 'SyncKey|DeviceToken|MERLIN_SYNC_KEY|MERLIN_DEVICE_TOKEN|EnrollmentToken' "$launchd_plist"; then
     printf 'launchd plist must not contain credentials: %s\n' "$launchd_plist" >&2
     exit 1
