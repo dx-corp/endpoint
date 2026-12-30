@@ -40,10 +40,21 @@ struct PostureSnapshot: Equatable {
 // MARK: - Shell-outs (5s timeout, graceful degradation)
 
 /// Run a system tool with a timeout. nil = timeout/failure to launch.
+func shellOut(_ path: String, _ args: [String], timeout: TimeInterval = 5) -> (status: Int32, stdout: String, stderr: String)? {
+    guard case let .completed(status, stdout, stderr, _) = shellOutResult(path, args, timeout: timeout) else { return nil }
+    return (status, stdout, stderr)
+}
+
+enum ShellOutcome {
+    case launchFailed(Int)
+    case timedOut
+    case completed(status: Int32, stdout: String, stderr: String, signaled: Bool = false)
+}
+
 /// Pipes are drained concurrently with the wait: a child that writes
 /// more than the 64KB pipe buffer (e.g. `ps -A`) would otherwise
 /// deadlock against a full pipe until the timeout.
-func shellOut(_ path: String, _ args: [String], timeout: TimeInterval = 5) -> (status: Int32, stdout: String, stderr: String)? {
+func shellOutResult(_ path: String, _ args: [String], timeout: TimeInterval) -> ShellOutcome {
     final class Box: @unchecked Sendable { var data = Data() }
     let p = Process()
     p.executableURL = URL(fileURLWithPath: path)
@@ -59,7 +70,7 @@ func shellOut(_ path: String, _ args: [String], timeout: TimeInterval = 5) -> (s
     do {
         try p.run()
     } catch {
-        return nil
+        return .launchFailed((error as NSError).code)
     }
     let outBox = Box()
     let errBox = Box()
@@ -76,10 +87,11 @@ func shellOut(_ path: String, _ args: [String], timeout: TimeInterval = 5) -> (s
     }
     if done.wait(timeout: .now() + timeout) == .timedOut {
         p.terminate()
-        return nil
+        return .timedOut
     }
     drained.wait() // process exited → pipes at EOF → drains finish
-    return (p.terminationStatus, String(decoding: outBox.data, as: UTF8.self), String(decoding: errBox.data, as: UTF8.self))
+    return .completed(status: p.terminationStatus, stdout: String(decoding: outBox.data, as: UTF8.self),
+                      stderr: String(decoding: errBox.data, as: UTF8.self), signaled: p.terminationReason == .uncaughtSignal)
 }
 
 /// A failed inventory command can still write a partial list to stdout.
