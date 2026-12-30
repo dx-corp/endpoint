@@ -11,6 +11,15 @@ content packs, packaging scripts, and tests.
 The managed sync service and admin application are separate private services
 and are not part of this repository.
 
+## License
+
+Under the [BUSL-1.1 Additional Use Grant](LICENSE), you can modify the agent
+and run it in production for your own internal operations on any number of
+your organization's devices for free. The grant excludes resale of production
+rights, embedding the agent in third-party offerings and operating it as a
+managed service for others. The managed sync service and admin app are outside
+the grant. Each version converts to GPL-2.0-or-later after four years.
+
 ## Linux source build
 
 The host agent uses stable Rust. The eBPF crate is a detached workspace that
