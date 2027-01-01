@@ -3,6 +3,10 @@
 //! cross the boundary. Unsupported effective configuration remains absent.
 use super::*;
 
+#[path = "linux_hardening_kubernetes_presence.rs"]
+mod presence;
+use presence::Presence;
+
 const COMPONENTS: &[(&str, &str)] = &[
     ("kube-apiserver", "apiserver"),
     ("kube-controller-manager", "controller_manager"),
@@ -70,6 +74,46 @@ const KUBELET_CONFIG: &[(&str, &str)] = &[
 ];
 
 pub(super) fn collect(deadline: Instant) -> Vec<Value> {
+    with_presence(collect_facts(deadline), || {
+        presence::read(Path::new("/"), deadline)
+    })
+}
+/// Facts already show the computer runs Kubernetes, so only a computer with
+/// none is asked. A computer that could not tell sends no such row.
+fn with_presence(mut rows: Vec<Value>, read: impl FnOnce() -> Option<Presence>) -> Vec<Value> {
+    let found = if rows.is_empty() {
+        read()
+    } else {
+        Some(Presence::Present)
+    };
+    if let Some(found) = found {
+        let mut row = identity("kubernetes_presence");
+        row.insert("state".into(), found.state().into());
+        rows.push(row.into());
+    }
+    rows
+}
+#[cfg(test)]
+#[test]
+fn only_a_computer_with_no_kubernetes_facts_is_asked_whether_it_has_any() {
+    let row = |state: &str| {
+        serde_json::json!({"id": "kubernetes_presence:local", "kind": "kubernetes_presence",
+            "target": "local", "os_family": "linux", "state": state})
+    };
+    assert_eq!(
+        with_presence(Vec::new(), || Some(Presence::Absent)),
+        [row("absent")]
+    );
+    assert_eq!(
+        with_presence(Vec::new(), || Some(Presence::Present)),
+        [row("present")]
+    );
+    assert!(with_presence(Vec::new(), || None).is_empty());
+    let node = Value::from(identity("kubernetes_node"));
+    let rows = with_presence(vec![node.clone()], || panic!("the facts already answer"));
+    assert_eq!(rows, [node, row("present")]);
+}
+fn collect_facts(deadline: Instant) -> Vec<Value> {
     let mut cluster = identity("kubernetes_cluster");
     let mut node = identity("kubernetes_node");
     let Some(processes) = running_components(deadline) else {
