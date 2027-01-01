@@ -38,7 +38,12 @@ pub(super) fn assert_linux_hardening(hardening: &serde_json::Value) {
     let timestamp = hardening["collected_at"].as_str().unwrap();
     assert!(timestamp.contains('T') && timestamp.ends_with('Z'));
     let observations = hardening["observations"].as_array().unwrap();
-    assert_eq!(observations.len(), 161);
+    // Kubernetes rows depend on the computer running the test.
+    let manifest_rows = observations
+        .iter()
+        .filter(|row| !row["kind"].as_str().unwrap().starts_with("kubernetes_"))
+        .count();
+    assert_eq!(manifest_rows, 161);
     let mut ids = std::collections::BTreeSet::new();
     for row in observations {
         assert_eq!(row["os_family"], "linux");
