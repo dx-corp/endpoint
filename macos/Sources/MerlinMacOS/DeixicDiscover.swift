@@ -16,6 +16,22 @@ struct DeixicDiscover: ParsableCommand {
     @Flag(help: "Check five Mac settings instead of reading AI configuration. macOS may contact Apple for updates.")
     var security = false
 
+    @Flag(help: "Rank local AI configuration evidence, including bounded content checks.")
+    var aiReview = false
+
+    @Flag(help: "Print a shareable SVG with --ai-review.")
+    var svg = false
+
+    @Flag(help: "Read a Google Policy Troubleshooter v3 response array from stdin for local comparison.")
+    var iamSnapshot = false
+
+    func validate() throws {
+        if iamSnapshot && !aiReview { throw ValidationError("--iam-snapshot requires --ai-review.") }
+        if (aiReview && security) || (svg && (!aiReview || json)) {
+            throw ValidationError("Choose --security or --ai-review. SVG requires --ai-review without --json.")
+        }
+    }
+
     private func checkMac() throws {
         struct Check: Encodable {
             let name: String
@@ -65,6 +81,20 @@ struct DeixicDiscover: ParsableCommand {
         let found = collectMacAgentDiscovery(
             homes: [home], systemBins: ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin"]
         )
+        if aiReview {
+            let clients = found.clis.map(\.name) + found.apps.map(\.name)
+            let snapshot = iamSnapshot ? try IAMReview.read() : []
+            let report = AIReviewReport(home: home, snapshot: snapshot, clients: clients, servers: found.servers,
+                                     assets: found.assets, partial: !found.coverage.isEmpty)
+            if json {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                print(String(decoding: try encoder.encode(report), as: UTF8.self))
+            } else {
+                print(svg ? report.graphic : report.summary)
+            }
+            return
+        }
         if json {
             let report = DiscoverCommand.Report(
                 agentCLIs: found.clis, agentApps: found.apps, mcpServers: found.servers,
